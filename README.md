@@ -3,7 +3,9 @@
 桌面边缘侧边栏插件（ClassIsland 2.1.0.1 / net8.0）。平时只在屏幕边缘露出一条 10px 把手，
 点一下才拉出控制面板；窗口常驻置顶但**永不抢焦点**，点面板外任意位置自动收回。
 
-> 当前进度：**第一阶段**（形态 / 交互 / 动画 / 停靠全部完成，面板内三个按钮是占位，未接系统 API）。
+> 当前进度：**v0.2.0 · 模块一（系统控制）已完成**。
+> 侧边栏形态 / 动画 / 停靠在第一阶段完成；模块一的静音、锁屏、清内存已接真实系统 API。
+> 模块二（白板画笔）、模块三（媒体控制）、模块四（课件续页）待开工，见 `docs/architecture-v2.md`。
 
 ---
 
@@ -15,9 +17,15 @@ QuickActions/
 ├─ Directory.Build.props
 ├─ src/ClassIsland.QuickActions/          ← 插件本体（打包成 cipx 的就是这个）
 │   ├─ QuickActionsPlugin.cs              插件入口 [PluginEntrance]
+│   ├─ Services/
+│   │   ├─ SidebarService.cs              单例宿主：在 UI 线程建窗口 / 热应用配置
+│   │   ├─ SystemControlService.cs        模块一门面：静音 / 锁屏 / 清内存
+│   │   ├─ AudioMuteService.cs            Core Audio 静音读写
+│   │   └─ MemoryCleaner.cs               GC + EmptyWorkingSet
 │   ├─ manifest.yml                       插件清单（id: quickactions.sidebar）
 │   ├─ UI/
 │   │   ├─ SidebarWindow.axaml(.cs)       侧边栏窗口：几何 / 动画 / 交互
+│   │   ├─ LockOverlayWindow.axaml(.cs)   防呆锁屏全屏遮罩
 │   │   ├─ SidebarAction.cs               面板按钮的数据模型
 │   │   └─ DampedEasing.cs                欠阻尼弹簧缓动曲线
 │   ├─ Settings/
@@ -27,7 +35,9 @@ QuickActions/
 │   ├─ Services/SidebarService.cs         单例宿主，负责在 UI 线程创建/热应用窗口
 │   ├─ Platform/
 │   │   ├─ NativeMethods.cs               WS_EX_NOACTIVATE、前台窗口查询等 P/Invoke
-│   │   └─ GlobalMouseHook.cs             WH_MOUSE_LL 只读钩子（点外部收回）
+│   │   ├─ CoreAudio.cs                   IMMDeviceEnumerator / IAudioEndpointVolume COM
+│   │   ├─ GlobalMouseHook.cs             WH_MOUSE_LL 只读钩子（点外部收回）
+│   │   └─ KeyboardBlockerHook.cs         WH_KEYBOARD_LL 键盘拦截（锁屏用）
 │   └─ Logging/PluginLog.cs               按天落盘日志
 ├─ tests/QuickActions.Harness/            ← 独立 Avalonia 程序，不装宿主也能跑起来看效果
 ├─ tools/ScreenShot/                      ← 抓屏 + 手写 PNG 编码（截图取证用）
@@ -149,15 +159,25 @@ x(t) = 1 - e^(-α·t)·[cos(ωd·t) + (α/ωd)·sin(ωd·t)]     α = ζωn = 5.
 
 ---
 
-## 5. 第二阶段接口预留
+## 5. 模块一的动作分派
 
 ```csharp
-// UI/SidebarWindow.axaml.cs → OnTilePressed
-// 现在是写状态栏 + 打日志，接真实动作时改成：
+// UI/SidebarWindow.axaml.cs → ExecuteAction(action)
 switch (action.Id)
 {
-    case "mute":    AudioService.ToggleMute(); break;
-    case "lock":    SystemActions.LockWorkStation(); break;
-    case "cleanup": MemoryService.TrimWorkingSets(); break;
+    case "mute":    OnMutePressed();    break;  // CoreAudio.SetMute
+    case "lock":    OnLockPressed();    break;  // 遮罩 + 键盘钩子
+    case "cleanup": OnCleanupPressed(); break;  // GC + EmptyWorkingSet
 }
 ```
+
+模块二/三/四按下述顺序接在这里（详见 `docs/architecture-v2.md`）。
+
+## 6. 模块进度
+
+| 模块 | 状态 | 说明 |
+|---|---|---|
+| 一 · 系统控制 | ✅ v0.2.0 | 静音 / 锁屏 / 清内存，开关在设置页 |
+| 二 · 白板画笔 | ⬜ 待开工 | 笔锋（速度→线宽）、双击滑动清除、穿透切换 |
+| 三 · 媒体控制 | ⬜ 待开工 | SMTC，需要先把 TFM 换成 `net8.0-windows10.0.19041.0` |
+| 四 · 课件续页 | ⬜ 待开工 | ROT 附着 + `CurrentShowPosition` + `GotoSlide` |

@@ -21,6 +21,7 @@
 
 using System;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
@@ -30,6 +31,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using ClassIsland.QuickActions.Logging;
 using ClassIsland.QuickActions.Platform;
+using ClassIsland.QuickActions.Services;
 using ClassIsland.QuickActions.Settings;
 
 namespace ClassIsland.QuickActions.UI;
@@ -54,6 +56,8 @@ public partial class SidebarWindow : Window
     private readonly DispatcherTimer _animationTimer;
     private readonly Stopwatch _animationClock = new();
     private readonly GlobalMouseHook _outsideClickHook = new();
+    private readonly SystemControlService? _system;
+    private readonly DispatcherTimer? _systemStateTimer;
 
     private double _animationFrom;
     private double _animationTo;
@@ -62,14 +66,15 @@ public partial class SidebarWindow : Window
     private bool _expanded;
     private long _expandedAtTimestamp;
 
-    public SidebarWindow() : this(new QuickActionsSettings(), null)
+    public SidebarWindow() : this(new QuickActionsSettings(), null, null)
     {
     }
 
-    public SidebarWindow(QuickActionsSettings settings, Action? persist)
+    public SidebarWindow(QuickActionsSettings settings, Action? persist, SystemControlService? system = null)
     {
         _settings = settings;
         _persist = persist;
+        _system = system;
         _settings.Normalize();
 
         InitializeComponent();
@@ -85,6 +90,14 @@ public partial class SidebarWindow : Window
         _animationTimer.Tick += OnAnimationTick;
 
         _outsideClickHook.ButtonDown += OnGlobalButtonDown;
+
+        // 静音状态可能被外部改（键盘静音键、插拔设备），展开期间低频轮询一次；
+        // 收起就停 —— 面板不显示时没有任何理由继续问 COM（性能红线：禁止后台空转）。
+        if (_system is not null)
+        {
+            _systemStateTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            _systemStateTimer.Tick += (_, _) => RefreshSystemState();
+        }
 
         ApplyEdge();
         ApplyGeometry(expanded: false);
@@ -178,6 +191,9 @@ public partial class SidebarWindow : Window
             _panelShift.X = 0;
         }
 
+        RefreshSystemState();
+        _systemStateTimer?.Start();
+
         UpdateChrome();
         PluginLog.Info("面板展开");
     }
@@ -202,6 +218,8 @@ public partial class SidebarWindow : Window
             _panelShift.X = CollapsedOffset;
             ApplyGeometry(expanded: false);
         }
+
+        _systemStateTimer?.Stop();
 
         UpdateChrome();
         PluginLog.Info("面板收起");
@@ -535,8 +553,142 @@ public partial class SidebarWindow : Window
         border.Opacity = 0.68;
         DispatcherTimer.RunOnce(() => border.Opacity = 1.0, TimeSpan.FromMilliseconds(140));
 
-        StatusText.Text = $"「{action.Title}」第一阶段占位，尚未接入系统 API";
-        PluginLog.Info($"点击面板按钮：{action.Id}（{action.Title}）—— 占位，未执行任何系统操作");
+        ExecuteAction(action);
+    }
+
+    /// <summary>按 Id 分派到真实动作。模块二的画笔、模块三的媒体、模块四的续页后续加在这里。</summary>
+    private void ExecuteAction(SidebarAction action)
+    {
+        try
+        {
+            switch (action.Id)
+            {
+                case "mute":
+                    OnMutePressed();
+                    break;
+
+                case "lock":
+                    OnLockPressed();
+                    break;
+
+                case "cleanup":
+                    OnCleanupPressed();
+                    break;
+
+                default:
+                    StatusText.Text = $"「{action.Title}」尚未实现";
+                    PluginLog.Warn($"点击了未实现的按钮：{action.Id}");
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "操作失败：" + ex.Message;
+            PluginLog.Error($"按钮 {action.Id} 执行异常", ex);
+        }
+    }
+
+    private void OnMutePressed()
+    {
+        if (_system is null)
+        {
+            StatusText.Text = "系统控制服务未就绪";
+            return;
+        }
+
+        var muted = _system.ToggleMute();
+        if (muted is null)
+        {
+            StatusText.Text = "静音失败：拿不到默认播放设备";
+            return;
+        }
+
+        UpdateMuteAction();
+        StatusText.Text = muted.Value ? "已静音（任务栏扬声器图标同步变化）" : "已取消静音";
+        PluginLog.Info($"一键静音 → {(muted.Value ? "静音" : "取消静音")}");
+    }
+
+    private void OnLockPressed()
+    {
+        if (_system is null)
+        {
+            StatusText.Text = "系统控制服务未就绪";
+            return;
+        }
+
+        // 先收起自己，避免遮罩盖上来时侧边栏还亮着。
+        Collapse(animate: false);
+        var ok = _system.Lock();
+        PluginLog.Info($"防呆锁屏 → {(ok ? "已锁定" : "锁定失败")}");
+        if (!ok)
+        {
+            StatusText.Text = "锁屏失败：键盘拦截钩子没装上，已放弃（避免锁死）";
+        }
+    }
+
+    private void OnCleanupPressed()
+    {
+        if (_system is null)
+        {
+            StatusText.Text = "系统控制服务未就绪";
+            return;
+        }
+
+        StatusText.Text = "正在清理…";
+        var description = _system.CleanMemory();
+        StatusText.Text = description;
+    }
+
+    /// <summary>把服务里的静音状态刷到按钮上（图标、文案、配色一起变）。</summary>
+    private void RefreshSystemState()
+    {
+        if (_system is null)
+        {
+            return;
+        }
+
+        _system.RefreshMuteState();
+        UpdateMuteAction();
+    }
+
+    private void UpdateMuteAction()
+    {
+        var action = Actions.FirstOrDefault(a => a.Id == "mute");
+        if (action is null)
+        {
+            return;
+        }
+
+        var muted = _system?.IsMuted;
+        switch (muted)
+        {
+            case true:
+                action.Title = "取消静音";
+                action.Subtitle = "当前已静音 · 点击恢复";
+                action.IconPath = MuteIconOn;
+                action.Accent = Brush.Parse("#FF9B9B");
+                action.IconBackground = Brush.Parse("#1FF06A6A");
+                action.IsActive = true;
+                break;
+
+            case false:
+                action.Title = "一键静音";
+                action.Subtitle = "关闭所有声音输出";
+                action.IconPath = MuteIconOff;
+                action.Accent = Brush.Parse("#6FB3FF");
+                action.IconBackground = Brush.Parse("#1F4C8FE0");
+                action.IsActive = false;
+                break;
+
+            default:
+                action.Title = "一键静音";
+                action.Subtitle = "读不到输出设备";
+                action.IconPath = MuteIconOff;
+                action.Accent = Brush.Parse("#8FA6BC");
+                action.IconBackground = Brush.Parse("#14FFFFFF");
+                action.IsActive = false;
+                break;
+        }
     }
 
     private void OnDockChipPressed(object? sender, PointerPressedEventArgs e)
@@ -573,15 +725,25 @@ public partial class SidebarWindow : Window
 
     // ══ 占位按钮 ═══════════════════════════════════════════════════════════
 
+    private const string MuteIconOff = "M11,5 L6.5,9 H3.5 V15 H6.5 L11,19 Z M14.6,8.4 A5.2,5.2 0 0 1 14.6,15.6";
+    private const string MuteIconOn = "M11,5 L6.5,9 H3.5 V15 H6.5 L11,19 Z M15.6,9.4 L20.4,14.6 M20.4,9.4 L15.6,14.6";
+
     private void BuildActions()
     {
         Actions.Clear();
+
+        // 模块一：系统控制（设置里可以整体关掉，只留别的模块）
+        if (!_settings.EnableSystemControl)
+        {
+            return;
+        }
+
         Actions.Add(new SidebarAction
         {
             Id = "mute",
             Title = "一键静音",
             Subtitle = "关闭所有声音输出",
-            IconPath = "M11,5 L6.5,9 H3.5 V15 H6.5 L11,19 Z M15.5,9.5 L20.5,14.5 M20.5,9.5 L15.5,14.5",
+            IconPath = MuteIconOff,
             Accent = Brush.Parse("#6FB3FF"),
             IconBackground = Brush.Parse("#1F4C8FE0"),
         });
@@ -589,7 +751,7 @@ public partial class SidebarWindow : Window
         {
             Id = "lock",
             Title = "防呆锁屏",
-            Subtitle = "立即锁定大屏，防误碰",
+            Subtitle = "遮罩挡鼠标键盘，防误碰",
             IconPath = "M6.5,10.5 H17.5 A1.5,1.5 0 0 1 19,12 V19 A1.5,1.5 0 0 1 17.5,20.5 H6.5 A1.5,1.5 0 0 1 5,19 V12 A1.5,1.5 0 0 1 6.5,10.5 Z M8.5,10.5 V7.5 A3.5,3.5 0 0 1 15.5,7.5 V10.5",
             Accent = Brush.Parse("#FFC46B"),
             IconBackground = Brush.Parse("#1FF0A83C"),
@@ -598,7 +760,7 @@ public partial class SidebarWindow : Window
         {
             Id = "cleanup",
             Title = "清理内存",
-            Subtitle = "释放后台占用",
+            Subtitle = "回收托管堆 + 释放闲置工作集",
             IconPath = "M7,7 H17 V17 H7 Z M9.5,4 V7 M14.5,4 V7 M9.5,17 V20 M14.5,17 V20 M4,9.5 H7 M4,14.5 H7 M17,9.5 H20 M17,14.5 H20",
             Accent = Brush.Parse("#5FE0C0"),
             IconBackground = Brush.Parse("#1F2FBF9F"),

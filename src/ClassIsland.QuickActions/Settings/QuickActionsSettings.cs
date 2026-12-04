@@ -57,6 +57,28 @@ public sealed class QuickActionsSettings
     /// <summary>启动时是否自动展开（默认收起，绝不挡主界面）。</summary>
     public bool ExpandOnStartup { get; set; }
 
+    // ── 模块开关（老师可以只留基础功能）────────────────────────────────
+
+    /// <summary>模块一：系统控制（静音 / 锁屏 / 清内存）。</summary>
+    public bool EnableSystemControl { get; set; } = true;
+
+    /// <summary>模块二：白板画笔（未实现，先留开关）。</summary>
+    public bool EnableWhiteboard { get; set; }
+
+    /// <summary>模块三：媒体控制（未实现，先留开关）。</summary>
+    public bool EnableMedia { get; set; }
+
+    /// <summary>模块四：课件续页（未实现，先留开关）。</summary>
+    public bool EnableSlideResume { get; set; }
+
+    // ── 锁屏 ────────────────────────────────────────────────────────────
+
+    /// <summary>解锁口令的 SHA-256 十六进制；空串表示只允许 Ctrl+Alt+L 解锁。</summary>
+    public string LockPasswordHash { get; set; } = string.Empty;
+
+    /// <summary>自动解锁分钟数（安全网，防止把教室电脑锁死）。</summary>
+    public int LockAutoUnlockMinutes { get; set; } = 30;
+
     /// <summary>把配置钳制到安全区间。任何来源（JSON / 设置页）的值都必须过一遍。</summary>
     public void Normalize()
     {
@@ -70,6 +92,9 @@ public sealed class QuickActionsSettings
         {
             Edge = SidebarEdge.Left;
         }
+
+        LockAutoUnlockMinutes = Math.Clamp(LockAutoUnlockMinutes, 1, 240);
+        LockPasswordHash = (LockPasswordHash ?? string.Empty).Trim();
     }
 
     /// <summary>深拷贝（设置页「还原默认」用）。</summary>

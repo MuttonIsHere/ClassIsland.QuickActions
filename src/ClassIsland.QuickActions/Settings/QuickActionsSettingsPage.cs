@@ -35,6 +35,13 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     private readonly QuickActionsSettingsStore? _store;
     private readonly SidebarService? _sidebar;
 
+    private CheckBox? _moduleSystemCheck;
+    private CheckBox? _moduleWhiteboardCheck;
+    private CheckBox? _moduleMediaCheck;
+    private CheckBox? _moduleSlideCheck;
+    private TextBox? _lockPasswordBox;
+    private CheckBox? _clearPasswordCheck;
+    private NumericUpDown? _lockAutoUnlockBox;
     private ComboBox? _edgeBox;
     private NumericUpDown? _widthBox;
     private NumericUpDown? _heightBox;
@@ -132,6 +139,63 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
             Foreground = Brushes.Gray,
             Margin = new Thickness(0, 0, 0, 12),
         });
+
+        // ── 模块开关 ──
+        root.Children.Add(Label("启用的模块"));
+        _moduleSystemCheck = new CheckBox
+        {
+            Content = "系统控制：一键静音 / 防呆锁屏 / 清理内存",
+            Margin = new Thickness(0, 2, 0, 2),
+        };
+        root.Children.Add(_moduleSystemCheck);
+
+        _moduleWhiteboardCheck = new CheckBox
+        {
+            Content = "白板画笔：笔锋 + 橡皮擦（模块二，开发中）",
+            IsEnabled = false,
+            Margin = new Thickness(0, 0, 0, 2),
+        };
+        root.Children.Add(_moduleWhiteboardCheck);
+
+        _moduleMediaCheck = new CheckBox
+        {
+            Content = "媒体控制：SMTC 当前播放（模块三，开发中）",
+            IsEnabled = false,
+            Margin = new Thickness(0, 0, 0, 2),
+        };
+        root.Children.Add(_moduleMediaCheck);
+
+        _moduleSlideCheck = new CheckBox
+        {
+            Content = "课件续页：上次停在第 X 页（模块四，开发中）",
+            IsEnabled = false,
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        root.Children.Add(_moduleSlideCheck);
+        root.Children.Add(Hint("关掉不用的模块，侧边栏里就不显示对应按钮，监听也会一并停止。"));
+
+        // ── 锁屏 ──
+        root.Children.Add(Label("防呆锁屏"));
+        _lockPasswordBox = new TextBox
+        {
+            PasswordChar = '●',
+            Watermark = "解锁口令（留空则只能用 Ctrl+Alt+L）",
+            Margin = new Thickness(0, 0, 0, 4),
+        };
+        root.Children.Add(_lockPasswordBox);
+
+        _clearPasswordCheck = new CheckBox
+        {
+            Content = "清除已设置的口令",
+            Margin = new Thickness(0, 0, 0, 4),
+        };
+        root.Children.Add(_clearPasswordCheck);
+        root.Children.Add(Hint("已设置口令时口令输入框留空表示「不修改」。锁屏后按 Ctrl+Alt+L 任何时候都能解锁。"));
+
+        root.Children.Add(Label("自动解锁（分钟，安全网）"));
+        _lockAutoUnlockBox = Numeric("1 – 240", 1, 240, 5);
+        root.Children.Add(_lockAutoUnlockBox);
+        root.Children.Add(Hint("防止 Ctrl+Alt+Del 等意外导致锁死。默认 30 分钟，到点自动解除。"));
 
         // 停靠边
         root.Children.Add(Label("停靠位置"));
@@ -291,6 +355,18 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
 
     private void ReadControlsInto(QuickActionsSettings settings)
     {
+        settings.EnableSystemControl = _moduleSystemCheck?.IsChecked ?? settings.EnableSystemControl;
+        settings.LockAutoUnlockMinutes = (int)(_lockAutoUnlockBox?.Value ?? settings.LockAutoUnlockMinutes);
+
+        if (_clearPasswordCheck?.IsChecked == true)
+        {
+            settings.LockPasswordHash = string.Empty;
+        }
+        else if (!string.IsNullOrWhiteSpace(_lockPasswordBox?.Text))
+        {
+            settings.LockPasswordHash = UI.LockOverlayWindow.HashPassword(_lockPasswordBox.Text);
+        }
+
         settings.Edge = _edgeBox?.SelectedIndex == 1 ? SidebarEdge.Right : SidebarEdge.Left;
         if (_widthBox?.Value is { } width) settings.PanelWidth = (double)width;
         if (_heightBox?.Value is { } height) settings.PanelHeight = (double)height;
@@ -305,6 +381,17 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
 
     private void WriteSettingsToControls()
     {
+        if (_moduleSystemCheck is not null) _moduleSystemCheck.IsChecked = _settings.EnableSystemControl;
+        if (_lockAutoUnlockBox is not null) _lockAutoUnlockBox.Value = _settings.LockAutoUnlockMinutes;
+        if (_lockPasswordBox is not null)
+        {
+            _lockPasswordBox.Text = string.Empty;
+            _lockPasswordBox.Watermark = string.IsNullOrEmpty(_settings.LockPasswordHash)
+                ? "解锁口令（留空则只能用 Ctrl+Alt+L）"
+                : "已设置口令，留空表示不修改";
+        }
+
+        if (_clearPasswordCheck is not null) _clearPasswordCheck.IsChecked = false;
         if (_edgeBox is not null) _edgeBox.SelectedIndex = _settings.Edge == SidebarEdge.Right ? 1 : 0;
         if (_widthBox is not null) _widthBox.Value = (decimal)_settings.PanelWidth;
         if (_heightBox is not null) _heightBox.Value = (decimal)_settings.PanelHeight;

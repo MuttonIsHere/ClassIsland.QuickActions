@@ -12,10 +12,16 @@
     <TargetFramework>net8.0</TargetFramework>
     <AssemblyName>ClassIsland.QuickActions</AssemblyName>
     <RootNamespace>ClassIsland.QuickActions</RootNamespace>
-    <Version>0.1.0.0</Version>
-    <AssemblyVersion>0.1.0.0</AssemblyVersion>
-    <FileVersion>0.1.0.0</FileVersion>
+    <Version>0.2.0.0</Version>
+    <AssemblyVersion>0.2.0.0</AssemblyVersion>
+    <FileVersion>0.2.0.0</FileVersion>
     <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!--
+      模块一需要 Core Audio 的 COM 接口（IMMDeviceEnumerator / IAudioEndpointVolume）。
+      .NET 8 起，非 -windows TFM 的工程默认可能不启用「内置 COM 互操作」，表现为 RCW 建不出来；
+      这一条必须显式打开（ClassSlideSync 1.2.9.2 也踩过同一个坑）。
+    -->
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <CreateCipx Condition="'$(CreateCipx)' == ''">false</CreateCipx>
     <!-- 仅使用 Avalonia 原生控件，不引入任何第三方 UI 库 -->

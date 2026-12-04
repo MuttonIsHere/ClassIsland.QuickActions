@@ -173,7 +173,7 @@
           </ItemsControl>
 
           <TextBlock Grid.Row="3" x:Name="StatusText"
-                     Text="第一阶段 · 按钮为占位，未接入系统 API"
+                     Text="模块一 · 系统控制已接入"
                      FontSize="10.5" Foreground="#76909F" TextWrapping="Wrap" Margin="2,6,0,0" />
 
           <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto" Margin="2,8,2,0">
@@ -181,7 +181,7 @@
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10.5" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v0.1.0 · 第一阶段" FontSize="10" Foreground="#5F7488"
+            <TextBlock Grid.Column="2" Text="v0.2.0 · 模块一" FontSize="10" Foreground="#5F7488"
                        VerticalAlignment="Center" />
           </Grid>
         </Grid>

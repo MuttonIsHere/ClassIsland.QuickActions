@@ -9,6 +9,8 @@ internal sealed class HarnessOptions
     public bool StartExpanded { get; private set; }
     public bool AutoHide { get; private set; } = true;
     public int ExpandDurationMs { get; private set; }
+    public bool SelfTestSystem { get; private set; }
+    public int MuteHoldMs { get; private set; }
     public bool Backdrop { get; private set; } = true;
     public string? LogPath { get; private set; }
     public string? ConfigFolder { get; private set; }
@@ -38,6 +40,12 @@ internal sealed class HarnessOptions
                     break;
                 case "--no-auto-hide":
                     options.AutoHide = false;
+                    break;
+                case "--selftest-system":
+                    options.SelfTestSystem = true;
+                    break;
+                case "--mute-hold":
+                    if (i + 1 < args.Length && int.TryParse(args[++i], out var hold)) options.MuteHoldMs = hold;
                     break;
                 case "--expand-duration":
                     if (i + 1 < args.Length && int.TryParse(args[++i], out var duration)) options.ExpandDurationMs = duration;

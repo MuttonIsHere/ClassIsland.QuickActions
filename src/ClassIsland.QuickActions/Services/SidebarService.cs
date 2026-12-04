@@ -20,13 +20,15 @@ public sealed class SidebarService : IDisposable
 {
     private readonly QuickActionsSettings _settings;
     private readonly QuickActionsSettingsStore _store;
+    private readonly SystemControlService? _system;
 
     private SidebarWindow? _window;
 
-    public SidebarService(QuickActionsSettings settings, QuickActionsSettingsStore store)
+    public SidebarService(QuickActionsSettings settings, QuickActionsSettingsStore store, SystemControlService? system = null)
     {
         _settings = settings;
         _store = store;
+        _system = system;
     }
 
     public QuickActionsSettings Settings => _settings;
@@ -64,7 +66,7 @@ public sealed class SidebarService : IDisposable
                 return;
             }
 
-            _window = new SidebarWindow(_settings, Persist);
+            _window = new SidebarWindow(_settings, Persist, _system);
             _window.Closed += (_, _) =>
             {
                 PluginLog.Info("侧边栏窗口已关闭");

@@ -1,0 +1,65 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ClassIsland.QuickActions.UI.LockOverlayWindow"
+        Title="大屏已锁定"
+        SystemDecorations="None"
+        WindowState="FullScreen"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="True"
+        CanResize="False" CanMinimize="False" CanMaximize="False"
+        Background="#F2070C15"
+        Cursor="None"
+        Focusable="True">
+
+  <!--
+    防呆锁屏的全屏遮罩。
+    视觉刻意做"暗+一点点蓝"，不刺眼但一眼能看出被锁；中间只留三行信息，避免学生盯着看。
+    鼠标指针整体隐藏（Cursor=None），配合键盘钩子吞键，形成"看起来完全没反应"的效果。
+  -->
+
+  <Grid>
+    <!-- 背景微光 -->
+    <Border IsHitTestVisible="False">
+      <Border.Background>
+        <RadialGradientBrush Center="50%,38%" GradientOrigin="50%,38%" RadiusX="70%" RadiusY="60%">
+          <GradientStop Color="#2A2E5B9B" Offset="0" />
+          <GradientStop Color="#00000000" Offset="1" />
+        </RadialGradientBrush>
+      </Border.Background>
+    </Border>
+
+    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="18">
+      <!-- 锁图标 -->
+      <Border Width="96" Height="96" CornerRadius="30" HorizontalAlignment="Center"
+              Background="#1AFFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1.5">
+        <Path Data="M6.5,10.5 H17.5 A1.5,1.5 0 0 1 19,12 V19 A1.5,1.5 0 0 1 17.5,20.5 H6.5 A1.5,1.5 0 0 1 5,19 V12 A1.5,1.5 0 0 1 6.5,10.5 Z M8.5,10.5 V7.5 A3.5,3.5 0 0 1 15.5,7.5 V10.5"
+              Stroke="#9CC7FF" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"
+              Stretch="Uniform" Width="46" Height="46"
+              HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Border>
+
+      <TextBlock Text="大屏已锁定" FontSize="40" FontWeight="SemiBold"
+                 Foreground="#F2F7FD" HorizontalAlignment="Center" />
+
+      <TextBlock x:Name="HintText" Text="按 Ctrl + Alt + L 解锁" FontSize="17"
+                 Foreground="#8FA6BC" HorizontalAlignment="Center" />
+
+      <!-- 口令输入（设置了口令才显示） -->
+      <Border x:Name="PasswordPanel" IsVisible="False" HorizontalAlignment="Center"
+              Background="#14FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1"
+              CornerRadius="12" Padding="10,2" Margin="0,6,0,0">
+        <TextBox x:Name="PasswordBox"
+                 Width="260" Height="42" FontSize="17"
+                 Background="Transparent" BorderThickness="0"
+                 Foreground="#EAF3FF" CaretBrush="#7FC4FF"
+                 Watermark="输入解锁口令后回车"
+                 PasswordChar="●"
+                 VerticalContentAlignment="Center" />
+      </Border>
+
+      <TextBlock x:Name="FooterText" FontSize="13" Foreground="#5F7488" HorizontalAlignment="Center"
+                 Margin="0,10,0,0" />
+    </StackPanel>
+  </Grid>
+</Window>

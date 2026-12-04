@@ -31,10 +31,12 @@ public sealed class QuickActionsPlugin : PluginBase
 
             var store = new QuickActionsSettingsStore(PluginConfigFolder);
             var settings = store.Load();
-            var sidebar = new SidebarService(settings, store);
+            var system = new SystemControlService(settings);
+            var sidebar = new SidebarService(settings, store, system);
 
             services.AddSingleton(store);
             services.AddSingleton(settings);
+            services.AddSingleton(system);
             services.AddSingleton(sidebar);
 
             // 设置页单独兜底：注册失败不能影响侧边栏本身。
