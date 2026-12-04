@@ -1,0 +1,77 @@
+// ─── QuickActionsSettings —— 侧边栏配置模型 ───────────────────────────────
+// 第一阶段只保留「形态/交互」相关的可调项：停靠边、尺寸、动画时长、点外部收回。
+// 第二阶段接系统 API 时不要再把这些加进来，另开 ActionsSection（按钮清单/顺序/启用）。
+//
+// 约定：
+//   · 所有尺寸单位是 DIP（与 Avalonia 布局一致），落盘也是 DIP；
+//   · 反序列化后必须调用 Normalize()，防止用户手改 JSON 写出 3000px 的板子把屏幕糊死；
+//   · 字段名保持 PascalCase，JsonSerializer 用 camelCase 策略落盘（见 SettingsStore）。
+
+using System;
+
+namespace ClassIsland.QuickActions.Settings;
+
+/// <summary>侧边栏停靠的屏幕边缘。</summary>
+public enum SidebarEdge
+{
+    /// <summary>屏幕最左侧（默认）。</summary>
+    Left = 0,
+
+    /// <summary>屏幕最右侧。</summary>
+    Right = 1,
+}
+
+/// <summary>
+/// 快捷操作控制中心的配置。
+/// 设计原则：默认值即可用，不要求用户进设置页。
+/// </summary>
+public sealed class QuickActionsSettings
+{
+    /// <summary>插件总开关。关闭后不创建任何窗口（下次启动生效，避免设置页把自己所在的窗口关掉）。</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>停靠边。</summary>
+    public SidebarEdge Edge { get; set; } = SidebarEdge.Left;
+
+    /// <summary>展开后的面板宽度（DIP）。规范区间 200–300。</summary>
+    public double PanelWidth { get; set; } = 264;
+
+    /// <summary>展开后的面板高度（DIP），垂直居中显示。</summary>
+    public double PanelHeight { get; set; } = 404;
+
+    /// <summary>收起时露出的把手宽度（DIP）。规范区间 5–10，默认取下限附近。</summary>
+    public double HandleWidth { get; set; } = 10;
+
+    /// <summary>展开动画时长（毫秒）。阻尼曲线在 DampedEasing 内。</summary>
+    public int ExpandDurationMs { get; set; } = 460;
+
+    /// <summary>收起动画时长（毫秒）。收起比展开略快，手感更利落。</summary>
+    public int CollapseDurationMs { get; set; } = 380;
+
+    /// <summary>点击面板外任意位置时自动收回。</summary>
+    public bool CollapseOnOutsideClick { get; set; } = true;
+
+    /// <summary>面板展开时是否显示「停靠边」切换chip（第一阶段给调试用，正式版可关）。</summary>
+    public bool ShowDockChip { get; set; } = true;
+
+    /// <summary>启动时是否自动展开（默认收起，绝不挡主界面）。</summary>
+    public bool ExpandOnStartup { get; set; }
+
+    /// <summary>把配置钳制到安全区间。任何来源（JSON / 设置页）的值都必须过一遍。</summary>
+    public void Normalize()
+    {
+        PanelWidth = Math.Clamp(double.IsFinite(PanelWidth) ? PanelWidth : 264, 200, 300);
+        PanelHeight = Math.Clamp(double.IsFinite(PanelHeight) ? PanelHeight : 404, 300, 900);
+        HandleWidth = Math.Clamp(double.IsFinite(HandleWidth) ? HandleWidth : 10, 5, 10);
+        ExpandDurationMs = Math.Clamp(ExpandDurationMs, 120, 1200);
+        CollapseDurationMs = Math.Clamp(CollapseDurationMs, 120, 1200);
+
+        if (!Enum.IsDefined(Edge))
+        {
+            Edge = SidebarEdge.Left;
+        }
+    }
+
+    /// <summary>深拷贝（设置页「还原默认」用）。</summary>
+    public QuickActionsSettings Clone() => (QuickActionsSettings)MemberwiseClone();
+}

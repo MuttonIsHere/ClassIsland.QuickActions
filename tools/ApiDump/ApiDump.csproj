@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AssemblyName>ApiDump</AssemblyName>
+    <RootNamespace>ApiDump</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 完整引用（含 runtime），这样才能反射到 ClassIsland.Core 的真实成员 -->
+    <PackageReference Include="ClassIsland.PluginSdk" Version="2.1.0.1" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>GeometryTests</AssemblyName>
+    <RootNamespace>GeometryTests</RootNamespace>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      直接链接插件里的源文件来测，而不是 ProjectReference：
+      GeometryTests 只需要纯几何逻辑，链进来就不必拉 Avalonia / ClassIsland 的运行时依赖。
+    -->
+    <Compile Include="..\..\src\ClassIsland.QuickActions\UI\SidebarGeometry.cs" Link="Linked\SidebarGeometry.cs" />
+    <Compile Include="..\..\src\ClassIsland.QuickActions\Settings\QuickActionsSettings.cs" Link="Linked\QuickActionsSettings.cs" />
+    <Compile Include="..\..\src\ClassIsland.QuickActions\UI\DampedEasing.cs" Link="Linked\DampedEasing.cs" />
+  </ItemGroup>
+</Project>

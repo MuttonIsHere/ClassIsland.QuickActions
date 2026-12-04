@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    QuickActions.Harness —— 独立 Avalonia 桌面程序，只为了"不装进 ClassIsland 也能看效果"。
+    · 直接引用插件工程，复用同一份 SidebarWindow（不是复制一份 UI，避免"截图好看但插件里跑不起来"）；
+    · 自带一个全屏白的"模拟课件"窗口当背景，用来验证置顶与不抢焦点；
+    · 只引 Avalonia 官方包，不引第三方 UI 库。
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>QuickActions.Harness</AssemblyName>
+    <RootNamespace>QuickActions.Harness</RootNamespace>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.17" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.17" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ClassIsland.QuickActions\ClassIsland.QuickActions.csproj" />
+  </ItemGroup>
+
+</Project>

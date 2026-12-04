@@ -1,0 +1,127 @@
+== ClassIsland.Core.AppBase ==
+  prop public static AppBase Current
+  prop public Boolean IsDevelopmentBuild
+  prop public Boolean IsMsix
+  prop public String PackagingType
+  prop public String Platform
+  prop public String OperatingSystem
+  prop public String BuildType
+  prop public String AppSubChannel
+  prop public static String AppVersion
+  prop public static String AppCodeName
+  prop public static String AppVersionLong
+  prop public static ApplicationLifetime CurrentLifetime
+  prop public Window MainWindow
+  prop public IClassicDesktopStyleApplicationLifetime DesktopLifetime
+  prop public static FontFamily FluentIconsFontFamily
+  prop public static FontFamily LucideIconsFontFamily
+  prop public static FontFamily SFSymbolsFontFamily
+  prop public static String ExecutingEntrance
+  prop public static String PlatformExecutableExtension
+  prop public Object DataContext
+  prop public ThemeVariant RequestedThemeVariant
+  prop public ThemeVariant ActualThemeVariant
+  prop public DataTemplates DataTemplates
+  prop nonpub InputManager InputManager
+  prop public IResourceDictionary Resources
+  prop public Styles Styles
+  prop public IApplicationLifetime ApplicationLifetime
+  prop public IPlatformSettings PlatformSettings
+  prop public String Name
+  prop nonpub AvaloniaObject InheritanceParent
+  prop public Object Item
+  prop public IBinding Item
+  prop nonpub String DebugDisplay
+  event EventHandler AppStarted
+  event EventHandler AppStopping
+  event EventHandler`1 ResourcesChanged
+  event EventHandler`1 UrlsOpened
+  event EventHandler ActualThemeVariantChanged
+  event EventHandler`1 PropertyChanged
+  meth public Void Restart(Boolean)
+  meth public Void Restart(String[])
+  meth public Void Restart(String[],Boolean)
+  meth public Void Stop()
+  meth public Boolean IsAssetsTrimmed()
+  meth public Window GetRootWindow()
+  meth nonpub Int32 <GetRootWindow>b__56_1(Window)
+  meth public Void Initialize()
+  meth public Boolean TryGetResource(Object,ThemeVariant,Object&)
+  meth nonpub Void Avalonia.Controls.IResourceHost.NotifyHostedResourcesChanged(ResourcesChangedEventArgs)
+  meth nonpub Void Avalonia.Controls.IResourceHost2.NotifyHostedResourcesChanged(ResourcesChangedToken)
+  meth nonpub Void Avalonia.Styling.IStyleHost.StylesAdded(IReadOnlyList`1)
+  meth nonpub Void Avalonia.Styling.IStyleHost.StylesRemoved(IReadOnlyList`1)
+  meth public Void RegisterServices()
+  meth public Void OnFrameworkInitializationCompleted()
+  meth nonpub Void Avalonia.Platform.IApplicationPlatformEvents.RaiseUrlsOpened(String[])
+  meth public Object TryGetFeature(Type)
+  meth nonpub Void OnPropertyChanged(AvaloniaPropertyChangedEventArgs)
+  meth public Boolean CheckAccess()
+  meth public Void VerifyAccess()
+  meth public Void ClearValue(AvaloniaProperty)
+  meth public Void ClearValue(AvaloniaProperty`1)
+  meth public Void ClearValue(StyledProperty`1)
+  meth public Void ClearValue(DirectPropertyBase`1)
+  meth public Boolean Equals(Object)
+  meth public Int32 GetHashCode()
+  meth public Object GetValue(AvaloniaProperty)
+  meth public T GetValue(StyledProperty`1)
+  meth public T GetValue(DirectPropertyBase`1)
+  meth public Optional`1 GetBaseValue(StyledProperty`1)
+  meth public Boolean IsAnimating(AvaloniaProperty)
+  meth public Boolean IsSet(AvaloniaProperty)
+  meth public IDisposable SetValue(AvaloniaProperty,Object,BindingPriority)
+  meth public IDisposable SetValue(StyledProperty`1,T,BindingPriority)
+  meth public Void SetValue(DirectPropertyBase`1,T)
+  meth public Void SetCurrentValue(AvaloniaProperty,Object)
+  meth public Void SetCurrentValue(StyledProperty`1,T)
+  meth public BindingExpressionBase Bind(AvaloniaProperty,IBinding)
+  meth public IDisposable Bind(AvaloniaProperty,IObservable`1,BindingPriority)
+  meth public IDisposable Bind(StyledProperty`1,IObservable`1,BindingPriority)
+  meth public IDisposable Bind(StyledProperty`1,IObservable`1,BindingPriority)
+  meth public IDisposable Bind(StyledProperty`1,IObservable`1,BindingPriority)
+  meth public IDisposable Bind(DirectPropertyBase`1,IObservable`1)
+  meth public IDisposable Bind(DirectPropertyBase`1,IObservable`1)
+  meth public IDisposable Bind(DirectPropertyBase`1,IObservable`1)
+  meth public Void CoerceValue(AvaloniaProperty)
+  meth nonpub BindingExpressionBase Bind(AvaloniaProperty,IBinding,Object)
+  meth nonpub Void AddInheritanceChild(AvaloniaObject)
+  meth nonpub Void RemoveInheritanceChild(AvaloniaObject)
+  meth nonpub Delegate[] Avalonia.Diagnostics.IAvaloniaObjectDebug.GetPropertyChangedSubscribers()
+  meth nonpub AvaloniaPropertyValue GetDiagnosticInternal(AvaloniaProperty)
+  meth nonpub ValueStore GetValueStore()
+  meth nonpub IReadOnlyList`1 GetInheritanceChildren()
+  meth nonpub Void UpdateDataValidation(AvaloniaProperty,BindingValueType,Exception)
+  meth nonpub Void OnPropertyChangedCore(AvaloniaPropertyChangedEventArgs)
+  meth nonpub Void RaisePropertyChanged(DirectPropertyBase`1,T,T)
+  meth nonpub Void RaisePropertyChanged(AvaloniaPropertyChangedEventArgs`1,PropertyChangedEventArgs)
+  meth nonpub Void RaisePropertyChanged(AvaloniaProperty`1,Optional`1,BindingValue`1,BindingPriority,Boolean)
+  meth nonpub Boolean SetAndRaise(DirectPropertyBase`1,T&,T)
+  meth nonpub Void SetDirectValueUnchecked(DirectPropertyBase`1,T)
+  meth nonpub Void SetDirectValueUnchecked(DirectPropertyBase`1,BindingValue`1)
+  meth nonpub Void OnUpdateDataValidation(AvaloniaProperty,BindingValueType,Exception)
+  meth nonpub String GetDebugDisplay(Boolean)
+  meth nonpub Void BuildDebugDisplay(StringBuilder,Boolean)
+  meth public Type GetType()
+  meth nonpub Object MemberwiseClone()
+  meth nonpub Void Finalize()
+  meth public String ToString()
+
+== ClassIsland.Core.Models.Plugin.PluginInfo 全部属性（含继承） ==
+  PluginManifest Manifest  (declaredin=PluginInfo)
+  Boolean IsLocal  (declaredin=PluginInfo)
+  Boolean IsEnabled  (declaredin=PluginInfo)
+  Boolean IsUninstalling  (declaredin=PluginInfo)
+  String PluginFolderPath  (declaredin=PluginInfo)
+  String RealIconPath  (declaredin=PluginInfo)
+  Exception Exception  (declaredin=PluginInfo)
+  PluginLoadStatus LoadStatus  (declaredin=PluginInfo)
+  IMarketplaceItemManifest ManifestReadonly  (declaredin=PluginInfo)
+  Boolean IsAvailableOnMarket  (declaredin=PluginInfo)
+  DownloadProgress DownloadProgress  (declaredin=PluginInfo)
+  Boolean RestartRequired  (declaredin=PluginInfo)
+  Boolean IsUpdateAvailable  (declaredin=PluginInfo)
+  Boolean IsNotSupportCurrentOS  (declaredin=PluginInfo)
+  Int64 DownloadCount  (declaredin=PluginInfo)
+  Int64 StarsCount  (declaredin=PluginInfo)
+  Boolean IsActive  (declaredin=ObservableRecipient)

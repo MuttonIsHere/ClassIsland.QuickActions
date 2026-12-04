@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    ─── ClassIsland 快捷操作控制中心（QuickActions）· 第一阶段 ──────────────────
+    · 目标框架 net8.0：与 ClassIsland 2.1.0.1 宿主运行时一致（宿主为 net8.0 自包含）。
+    · ClassIsland.PluginSdk 2.1.0.1：传递引入 ClassIsland.Core 与 Avalonia 11.3.17。
+      ExcludeAssets=runtime;native —— 这些程序集由宿主 Default ALC 提供，绝不能复制进插件包。
+    · EnableDynamicLoading：插件被宿主 AssemblyLoadContext 动态加载所必需（生成 .deps.json）。
+    · CreateCipx 默认关闭，打包时用 -p:CreateCipx=true 手动开启（避免每次 build 都重写 cipx 目录）。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>ClassIsland.QuickActions</AssemblyName>
+    <RootNamespace>ClassIsland.QuickActions</RootNamespace>
+    <Version>0.1.0.0</Version>
+    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <FileVersion>0.1.0.0</FileVersion>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <CreateCipx Condition="'$(CreateCipx)' == ''">false</CreateCipx>
+    <!-- 仅使用 Avalonia 原生控件，不引入任何第三方 UI 库 -->
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <!--
+    ClassIsland.PluginSdk.targets 打包后会再调 PowerShell 7（pwsh）跑 generate-md5.ps1 生成哈希清单，
+    而它在文件顶部用 PropertyGroup 把 PowershellBinaryName 写死成 pwsh —— 在 csproj 里直接赋值会被它盖掉。
+    所以改成「在 CreateCipx 之前用 target 覆盖」，让它落到系统自带的 Windows PowerShell 上（能力足够）。
+  -->
+  <Target Name="QuickActions_UseWindowsPowerShellForCipx"
+          BeforeTargets="CreateCipx"
+          Condition="'$(CreateCipx)' == 'true'">
+    <PropertyGroup>
+      <!-- 用绝对路径：某些精简 PATH 环境里 powershell.exe 不在 PATH 上，会直接 9009。 -->
+      <PowershellBinaryName>$(SystemRoot)\System32\WindowsPowerShell\v1.0\powershell.exe</PowershellBinaryName>
+    </PropertyGroup>
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="ClassIsland.PluginSdk" Version="2.1.0.1">
+      <ExcludeAssets>runtime;native</ExcludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="manifest.yml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="icon.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>

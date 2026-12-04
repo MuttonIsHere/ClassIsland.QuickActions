@@ -1,0 +1,16 @@
+# ─── 快捷操作控制中心 · ClassIsland 2.1 插件清单 ──────────────────────────────
+# 字段说明：https://docs.classisland.tech/zh-cn/latest/dev/plugins/create-project/
+# apiVersion = 最低要求的 ClassIsland 版本（加载器只校验「不低于」）
+id: quickactions.sidebar
+name: 快捷操作控制中心
+description: 桌面边缘侧边栏。平时只在屏幕边缘露出一条 10px 把手，点一下拉出控制面板：一键静音 / 防呆锁屏 / 清理内存。窗口置顶但永不抢焦点，点面板外自动收回。
+# 与 csproj 的 AssemblyName 一致
+entranceAssembly: ClassIsland.QuickActions.dll
+apiVersion: 2.1.0.0
+version: 0.1.0.0
+author: MuttonIsHere
+repoOwner: MuttonIsHere
+repoName: ClassIsland.QuickActions
+assetsRoot: main
+icon: icon.png
+readme: README.md

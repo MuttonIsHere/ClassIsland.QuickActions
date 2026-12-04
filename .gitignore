@@ -1,0 +1,14 @@
+# 构建产物
+bin/
+obj/
+cipx/
+*.user
+*.suo
+.vs/
+
+# 本地截图/日志（artifacts 里的正式效果图要入库，日志不入库）
+artifacts/*.log
+
+# 系统
+Thumbs.db
+desktop.ini

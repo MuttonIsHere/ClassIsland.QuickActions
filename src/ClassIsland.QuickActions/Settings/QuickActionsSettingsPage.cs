@@ -1,0 +1,337 @@
+// ─── 设置页 ───────────────────────────────────────────────────────────────
+// 位置：设置 → 插件 → 快捷操作控制中心（SettingsPageCategory.External）。
+// 用纯 C# 搭控件树（与插件其它部分一致，不额外引入 .axaml 资源，避免宿主主题差异带来的坑）。
+//
+// 交互约定：
+//   · 「保存并应用」= 写回共享 settings → 钳制 → 立即热应用（尺寸/停靠边当场变）→ 落盘；
+//   · 「展开 / 收起」= 预览用，不改配置；
+//   · 页面实例可能被宿主复用，OnAttachedToVisualTree 里重新从共享 settings 读一遍。
+
+using System;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using ClassIsland.Core.Abstractions.Controls;
+using ClassIsland.Core.Attributes;
+using ClassIsland.Core.Enums.SettingsWindow;
+using ClassIsland.QuickActions.Services;
+using ClassIsland.QuickActions.Settings;
+using ClassIsland.Shared;
+
+namespace ClassIsland.QuickActions;
+
+/// <summary>
+/// 参数顺序已核对：SettingsPageInfo(id, name, category) —— 第一个是 id。
+/// </summary>
+[SettingsPageInfo("quickactions.settings", "快捷操作控制中心", SettingsPageCategory.External)]
+public sealed class QuickActionsSettingsPage : SettingsPageBase
+{
+    private static readonly string[] EdgeOptions = { "左侧边缘", "右侧边缘" };
+
+    private readonly QuickActionsSettings _settings;
+    private readonly QuickActionsSettingsStore? _store;
+    private readonly SidebarService? _sidebar;
+
+    private ComboBox? _edgeBox;
+    private NumericUpDown? _widthBox;
+    private NumericUpDown? _heightBox;
+    private NumericUpDown? _handleBox;
+    private NumericUpDown? _expandBox;
+    private NumericUpDown? _collapseBox;
+    private CheckBox? _outsideClickCheck;
+    private CheckBox? _expandOnStartupCheck;
+    private CheckBox? _dockChipCheck;
+    private CheckBox? _enabledCheck;
+    private TextBlock? _statusText;
+
+    public QuickActionsSettingsPage(QuickActionsSettings settings, QuickActionsSettingsStore store, SidebarService sidebar)
+    {
+        _settings = settings ?? new QuickActionsSettings();
+        _store = store;
+        _sidebar = sidebar;
+        BuildSafely();
+    }
+
+    /// <summary>宿主若不走构造函数注入，用服务定位器兜底（取不到就退化为只读页，绝不抛）。</summary>
+    public QuickActionsSettingsPage()
+    {
+        _settings = TryResolve<QuickActionsSettings>() ?? new QuickActionsSettings();
+        _store = TryResolve<QuickActionsSettingsStore>();
+        _sidebar = TryResolve<SidebarService>();
+        BuildSafely();
+    }
+
+    private static T? TryResolve<T>() where T : class
+    {
+        try
+        {
+            return IAppHost.TryGetService<T>();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        try
+        {
+            WriteSettingsToControls();
+        }
+        catch
+        {
+            // 刷新失败不影响页面可用。
+        }
+    }
+
+    private void BuildSafely()
+    {
+        try
+        {
+            Content = BuildPage();
+        }
+        catch (Exception ex)
+        {
+            Content = new TextBlock
+            {
+                Text = "「快捷操作控制中心」设置页初始化失败：" + ex.Message +
+                       "\n可直接编辑插件配置目录下的 QuickActions.json。",
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(24),
+            };
+        }
+    }
+
+    private Control BuildPage()
+    {
+        var root = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            Spacing = 4,
+            Margin = new Thickness(24, 16, 24, 24),
+        };
+
+        root.Children.Add(new TextBlock
+        {
+            Text = "快捷操作控制中心",
+            FontSize = 22,
+            FontWeight = FontWeight.Bold,
+            Margin = new Thickness(0, 0, 0, 4),
+        });
+
+        root.Children.Add(new TextBlock
+        {
+            Text = "桌面边缘侧边栏：平时只在屏幕边缘露出一条 10px 把手，点一下才拉出控制面板。" +
+                   "窗口置顶但永不抢焦点，点面板外的任意位置会自动收回。",
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Brushes.Gray,
+            Margin = new Thickness(0, 0, 0, 12),
+        });
+
+        // 停靠边
+        root.Children.Add(Label("停靠位置"));
+        _edgeBox = new ComboBox
+        {
+            ItemsSource = EdgeOptions,
+            MinWidth = 200,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 4),
+        };
+        root.Children.Add(_edgeBox);
+        root.Children.Add(Hint("默认停靠在屏幕最左侧、垂直居中。切换后立即移动，并记到配置文件里。"));
+
+        // 面板尺寸
+        root.Children.Add(Label("面板宽度（像素）"));
+        _widthBox = Numeric("200 – 300", 200, 300, 2);
+        root.Children.Add(_widthBox);
+        root.Children.Add(Hint("展开后的面板宽度，默认 264。面板越宽热区越大，适合触摸屏。"));
+
+        root.Children.Add(Label("面板高度（像素）"));
+        _heightBox = Numeric("240 – 720", 240, 720, 4);
+        root.Children.Add(_heightBox);
+
+        root.Children.Add(Label("把手宽度（像素）"));
+        _handleBox = Numeric("5 – 10", 5, 10, 1);
+        root.Children.Add(_handleBox);
+        root.Children.Add(Hint("收起时露出的宽度。越小越不挡视线，但越难用手点在触摸屏上找到。"));
+
+        // 动画
+        root.Children.Add(Label("展开动画时长（毫秒）"));
+        _expandBox = Numeric("120 – 1200", 120, 1200, 20);
+        root.Children.Add(_expandBox);
+
+        root.Children.Add(Label("收起动画时长（毫秒）"));
+        _collapseBox = Numeric("120 – 1200", 120, 1200, 20);
+        root.Children.Add(_collapseBox);
+        root.Children.Add(Hint("使用欠阻尼弹簧曲线（会轻微超调后贴回）。收起比展开略快，手感更利落。"));
+
+        // 行为开关
+        _outsideClickCheck = new CheckBox { Content = "点击面板外任意位置时自动收回", Margin = new Thickness(0, 8, 0, 4) };
+        root.Children.Add(_outsideClickCheck);
+
+        _expandOnStartupCheck = new CheckBox { Content = "启动 ClassIsland 时自动展开面板", Margin = new Thickness(0, 0, 0, 4) };
+        root.Children.Add(_expandOnStartupCheck);
+
+        _dockChipCheck = new CheckBox { Content = "面板底部显示「停靠边切换」按钮", Margin = new Thickness(0, 0, 0, 4) };
+        root.Children.Add(_dockChipCheck);
+
+        _enabledCheck = new CheckBox { Content = "启用侧边栏（关闭后重启 ClassIsland 不再创建窗口）", Margin = new Thickness(0, 0, 0, 8) };
+        root.Children.Add(_enabledCheck);
+
+        // 按钮
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 8, 0, 6) };
+        var save = new Button { Content = "保存并应用", Padding = new Thickness(18, 8, 18, 8) };
+        save.Click += OnSaveClick;
+        var preview = new Button { Content = "展开 / 收起（预览）", Padding = new Thickness(18, 8, 18, 8) };
+        preview.Click += OnPreviewClick;
+        buttons.Children.Add(save);
+        buttons.Children.Add(preview);
+        root.Children.Add(buttons);
+
+        _statusText = new TextBlock
+        {
+            Text = BuildConfigPathHint(),
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Brushes.Gray,
+            Margin = new Thickness(0, 4, 0, 0),
+        };
+        root.Children.Add(_statusText);
+
+        WriteSettingsToControls();
+
+        return new ScrollViewer
+        {
+            Content = root,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+    }
+
+    private static TextBlock Label(string text) => new()
+    {
+        Text = text,
+        FontWeight = FontWeight.SemiBold,
+        Margin = new Thickness(0, 8, 0, 4),
+    };
+
+    private static TextBlock Hint(string text) => new()
+    {
+        Text = text,
+        FontSize = 12,
+        Foreground = Brushes.Gray,
+        TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(0, 2, 0, 6),
+    };
+
+    private NumericUpDown Numeric(string watermark, int min, int max, int increment) => new()
+    {
+        Minimum = min,
+        Maximum = max,
+        Increment = increment,
+        FormatString = "0",
+        Watermark = watermark,
+        HorizontalAlignment = HorizontalAlignment.Left,
+        MinWidth = 200,
+        Margin = new Thickness(0, 0, 0, 4),
+    };
+
+    private string BuildConfigPathHint()
+    {
+        try
+        {
+            return _store is null
+                ? "配置文件：<插件配置目录>/QuickActions.json"
+                : "配置文件：" + _store.FilePath;
+        }
+        catch
+        {
+            return "配置文件：<插件配置目录>/QuickActions.json";
+        }
+    }
+
+    private void OnSaveClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            ReadControlsInto(_settings);
+            _settings.Normalize();
+            WriteSettingsToControls();
+
+            _sidebar?.ApplySettings();
+            var saved = _store?.TrySave(_settings) ?? false;
+
+            SetStatus(saved
+                ? "已保存并立即生效（尺寸、停靠边、动画时长都已应用）。"
+                : "已应用到内存，但写入配置文件失败（详见插件日志），重启后会丢失。",
+                saved);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("保存失败：" + ex.Message, false);
+        }
+    }
+
+    private void OnPreviewClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _sidebar?.ToggleSidebar();
+            SetStatus("已发送展开/收起指令（预览不保存配置）。", true);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("预览失败：" + ex.Message, false);
+        }
+    }
+
+    private void ReadControlsInto(QuickActionsSettings settings)
+    {
+        settings.Edge = _edgeBox?.SelectedIndex == 1 ? SidebarEdge.Right : SidebarEdge.Left;
+        if (_widthBox?.Value is { } width) settings.PanelWidth = (double)width;
+        if (_heightBox?.Value is { } height) settings.PanelHeight = (double)height;
+        if (_handleBox?.Value is { } handle) settings.HandleWidth = (double)handle;
+        if (_expandBox?.Value is { } expand) settings.ExpandDurationMs = (int)expand;
+        if (_collapseBox?.Value is { } collapse) settings.CollapseDurationMs = (int)collapse;
+        settings.CollapseOnOutsideClick = _outsideClickCheck?.IsChecked ?? settings.CollapseOnOutsideClick;
+        settings.ExpandOnStartup = _expandOnStartupCheck?.IsChecked ?? settings.ExpandOnStartup;
+        settings.ShowDockChip = _dockChipCheck?.IsChecked ?? settings.ShowDockChip;
+        settings.Enabled = _enabledCheck?.IsChecked ?? settings.Enabled;
+    }
+
+    private void WriteSettingsToControls()
+    {
+        if (_edgeBox is not null) _edgeBox.SelectedIndex = _settings.Edge == SidebarEdge.Right ? 1 : 0;
+        if (_widthBox is not null) _widthBox.Value = (decimal)_settings.PanelWidth;
+        if (_heightBox is not null) _heightBox.Value = (decimal)_settings.PanelHeight;
+        if (_handleBox is not null) _handleBox.Value = (decimal)_settings.HandleWidth;
+        if (_expandBox is not null) _expandBox.Value = _settings.ExpandDurationMs;
+        if (_collapseBox is not null) _collapseBox.Value = _settings.CollapseDurationMs;
+        if (_outsideClickCheck is not null) _outsideClickCheck.IsChecked = _settings.CollapseOnOutsideClick;
+        if (_expandOnStartupCheck is not null) _expandOnStartupCheck.IsChecked = _settings.ExpandOnStartup;
+        if (_dockChipCheck is not null) _dockChipCheck.IsChecked = _settings.ShowDockChip;
+        if (_enabledCheck is not null) _enabledCheck.IsChecked = _settings.Enabled;
+    }
+
+    private void SetStatus(string message, bool success)
+    {
+        try
+        {
+            if (_statusText is null)
+            {
+                return;
+            }
+
+            _statusText.Text = message;
+            _statusText.Foreground = success ? Brushes.SeaGreen : Brushes.IndianRed;
+        }
+        catch
+        {
+            // 状态文本更新失败无所谓。
+        }
+    }
+}

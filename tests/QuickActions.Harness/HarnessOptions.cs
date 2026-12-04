@@ -1,0 +1,65 @@
+using System;
+using ClassIsland.QuickActions.Settings;
+
+namespace QuickActions.Harness;
+
+internal sealed class HarnessOptions
+{
+    public SidebarEdge Edge { get; private set; } = SidebarEdge.Left;
+    public bool StartExpanded { get; private set; }
+    public bool AutoHide { get; private set; } = true;
+    public int ExpandDurationMs { get; private set; }
+    public bool Backdrop { get; private set; } = true;
+    public string? LogPath { get; private set; }
+    public string? ConfigFolder { get; private set; }
+    public string? IconPath { get; private set; }
+    public int ExpandAfterMs { get; private set; } = -1;
+    public int CollapseAfterMs { get; private set; } = -1;
+
+    public static HarnessOptions Parse(string[] args)
+    {
+        var options = new HarnessOptions();
+
+        for (var i = 0; i < args.Length; i++)
+        {
+            switch (args[i].ToLowerInvariant())
+            {
+                case "--edge":
+                    options.Edge = i + 1 < args.Length && args[i + 1].Equals("right", StringComparison.OrdinalIgnoreCase)
+                        ? SidebarEdge.Right
+                        : SidebarEdge.Left;
+                    i++;
+                    break;
+                case "--expanded":
+                    options.StartExpanded = true;
+                    break;
+                case "--no-backdrop":
+                    options.Backdrop = false;
+                    break;
+                case "--no-auto-hide":
+                    options.AutoHide = false;
+                    break;
+                case "--expand-duration":
+                    if (i + 1 < args.Length && int.TryParse(args[++i], out var duration)) options.ExpandDurationMs = duration;
+                    break;
+                case "--log":
+                    if (i + 1 < args.Length) options.LogPath = args[++i];
+                    break;
+                case "--config":
+                    if (i + 1 < args.Length) options.ConfigFolder = args[++i];
+                    break;
+                case "--make-icon":
+                    if (i + 1 < args.Length) options.IconPath = args[++i];
+                    break;
+                case "--expand-after":
+                    if (i + 1 < args.Length && int.TryParse(args[++i], out var expand)) options.ExpandAfterMs = expand;
+                    break;
+                case "--collapse-after":
+                    if (i + 1 < args.Length && int.TryParse(args[++i], out var collapse)) options.CollapseAfterMs = collapse;
+                    break;
+            }
+        }
+
+        return options;
+    }
+}

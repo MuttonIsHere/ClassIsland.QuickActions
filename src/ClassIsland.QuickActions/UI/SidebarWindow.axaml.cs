@@ -1,0 +1,607 @@
+// ─── SidebarWindow —— 桌面边缘侧边栏 ──────────────────────────────────────
+//
+// 【几何模型】一句话：窗口只有一个"可见区块"，靠窗口宽度切换 + 内容平移来伪造抽屉。
+//
+//   收起： 窗口宽 = 把手宽(10)，贴在屏幕边缘，垂直居中 → 屏幕上只剩一条 10×112 的把手。
+//   展开： 窗口宽 = 面板宽(264) + 投影余量(26)，面板 TranslateTransform.X 从 ∓284 滑到 0。
+//
+//   为什么不用"窗口宽度动画"或"窗口位置动画"：
+//   · 宽度动画：Win32 分层窗口每帧 Resize 会撕裂、闪白，帧率越高越明显；
+//   · 位置动画：窗口要移出屏幕，任务栏/DWM 会跟着抖动，多屏下还会被系统拉回；
+//   · 本方案：宽度只在动画首尾各改一次（此刻内容在窗外，肉眼无感），
+//     滑动全程只改 TranslateTransform.X —— 纯 GPU 合成，60fps 不重新布局。
+//
+// 【不抢焦点】三道保险：
+//   ① XAML：ShowActivated=False、ShowInTaskbar=False、Topmost=True
+//   ② 原生：WS_EX_NOACTIVATE —— 点面板里的按钮也不会激活窗口，PPT/浏览器前台不变
+//   ③ 原生：WS_EX_TOOLWINDOW —— 不进 Alt+Tab 列表
+//
+// 【点外部收回】窗口不激活，就收不到"别处被点"的消息，只能挂 WH_MOUSE_LL 只读钩子，
+//   看到坐标落在窗口外就收回，并把消息原样放行（不影响被点的那个程序）。
+
+using System;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using ClassIsland.QuickActions.Logging;
+using ClassIsland.QuickActions.Platform;
+using ClassIsland.QuickActions.Settings;
+
+namespace ClassIsland.QuickActions.UI;
+
+public partial class SidebarWindow : Window
+{
+    /// <summary>面板内侧给投影留的余量（DIP）。收起时不影响可见宽度。</summary>
+    private const double ShadowPad = SidebarGeometry.ShadowPad;
+
+    /// <summary>面板上下留白（DIP），让面板看起来是"浮"在屏幕上，而不是顶满整条边。</summary>
+    private const double VerticalPad = SidebarGeometry.VerticalPad;
+
+    /// <summary>把手高度（DIP）。</summary>
+    private const double HandleHeight = SidebarGeometry.HandleHeight;
+
+    /// <summary>展开后多久内的外部点击不算"点外面"（防止触发把手的那一下把自己关掉）。</summary>
+    private const double ExpandGuardMs = 260;
+
+    private readonly QuickActionsSettings _settings;
+    private readonly Action? _persist;
+    private readonly TranslateTransform _panelShift = new();
+    private readonly DispatcherTimer _animationTimer;
+    private readonly Stopwatch _animationClock = new();
+    private readonly GlobalMouseHook _outsideClickHook = new();
+
+    private double _animationFrom;
+    private double _animationTo;
+    private double _animationDurationMs;
+    private Action? _animationCompleted;
+    private bool _expanded;
+    private long _expandedAtTimestamp;
+
+    public SidebarWindow() : this(new QuickActionsSettings(), null)
+    {
+    }
+
+    public SidebarWindow(QuickActionsSettings settings, Action? persist)
+    {
+        _settings = settings;
+        _persist = persist;
+        _settings.Normalize();
+
+        InitializeComponent();
+
+        BuildActions();
+        DataContext = this;
+
+        _panelShift.X = CollapsedOffset;
+        PanelRoot.RenderTransform = _panelShift;
+        PanelRoot.RenderTransformOrigin = RelativePoint.TopLeft;
+
+        _animationTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _animationTimer.Tick += OnAnimationTick;
+
+        _outsideClickHook.ButtonDown += OnGlobalButtonDown;
+
+        ApplyEdge();
+        ApplyGeometry(expanded: false);
+
+        Screens.Changed += OnScreensChanged;
+    }
+
+    /// <summary>面板里的大按钮。第一阶段是占位，第二阶段换成真实动作绑定。</summary>
+    public ObservableCollection<SidebarAction> Actions { get; } = new();
+
+    public bool IsExpanded => _expanded;
+
+    /// <summary>几何自检串（写日志用）：DPI 缩放、客户区、窗口位置、面板实际尺寸、当前平移量。</summary>
+    public string GeometryDiagnostics =>
+        $"scale={RenderScaling:F2} client={ClientSize.Width:F0}x{ClientSize.Height:F0} " +
+        $"pos=({Position.X},{Position.Y}) panel={PanelRoot.Bounds.Width:F0}x{PanelRoot.Bounds.Height:F0} " +
+        $"shift={_panelShift.X:F1} expanded={_expanded} edge={_settings.Edge}";
+
+    /// <summary>收起时面板相对窗口的横向偏移（左停靠为负，右停靠为正）。</summary>
+    private double CollapsedOffset => SidebarGeometry.CollapsedOffset(_settings.PanelWidth, _settings.Edge);
+
+    // ══ 生命周期 ═══════════════════════════════════════════════════════════
+
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+
+        ApplyNoActivateWindowStyle();
+
+        _panelShift.X = _expanded ? 0 : CollapsedOffset;
+        ApplyGeometry(_expanded);
+
+        LogFocusState("窗口打开");
+
+        if (_settings.ExpandOnStartup && !_expanded)
+        {
+            Expand(animate: false);
+        }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        try
+        {
+            Screens.Changed -= OnScreensChanged;
+            _outsideClickHook.Dispose();
+            _animationTimer.Stop();
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("关闭侧边栏时清理资源失败（已忽略）", ex);
+        }
+
+        base.OnClosed(e);
+    }
+
+    // ══ 展开 / 收起 ════════════════════════════════════════════════════════
+
+    public void Toggle()
+    {
+        if (_expanded)
+        {
+            Collapse();
+        }
+        else
+        {
+            Expand();
+        }
+    }
+
+    /// <summary>展开面板。先把窗口撑到全宽（此时面板还在窗外，肉眼看不到变化），再滑动内容。</summary>
+    public void Expand(bool animate = true)
+    {
+        if (_expanded)
+        {
+            return;
+        }
+
+        _expanded = true;
+        ApplyGeometry(expanded: true);
+        InstallOutsideClickHook();
+
+        _expandedAtTimestamp = Stopwatch.GetTimestamp();
+
+        if (animate)
+        {
+            AnimateTo(0, _settings.ExpandDurationMs, null);
+        }
+        else
+        {
+            _panelShift.X = 0;
+        }
+
+        UpdateChrome();
+        PluginLog.Info("面板展开");
+    }
+
+    /// <summary>收起面板。滑动结束后才把窗口缩回把手宽度，避免滑动过程中被裁掉。</summary>
+    public void Collapse(bool animate = true)
+    {
+        if (!_expanded)
+        {
+            return;
+        }
+
+        _expanded = false;
+        UninstallOutsideClickHook();
+
+        if (animate)
+        {
+            AnimateTo(CollapsedOffset, _settings.CollapseDurationMs, () => ApplyGeometry(expanded: false));
+        }
+        else
+        {
+            _panelShift.X = CollapsedOffset;
+            ApplyGeometry(expanded: false);
+        }
+
+        UpdateChrome();
+        PluginLog.Info("面板收起");
+    }
+
+    /// <summary>设置页改动后热应用（尺寸/停靠边/动画时长）。</summary>
+    public void ApplySettings()
+    {
+        try
+        {
+            _settings.Normalize();
+            ApplyEdge();
+            ApplyGeometry(_expanded);
+            _panelShift.X = _expanded ? 0 : CollapsedOffset;
+            UpdateChrome();
+            PluginLog.Info($"热应用配置：edge={_settings.Edge} 宽={_settings.PanelWidth} 高={_settings.PanelHeight}");
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("热应用配置失败（窗口保持原样）", ex);
+        }
+    }
+
+    // ══ 动画 ═══════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// 从当前位置滑到 targetX。刻意从"当前值"起算，所以动画中途反向不会跳变。
+    /// 曲线见 DampedEasing：欠阻尼弹簧，会轻微超调再收住。
+    /// </summary>
+    private void AnimateTo(double targetX, int durationMs, Action? completed)
+    {
+        _animationFrom = _panelShift.X;
+        _animationTo = targetX;
+        _animationDurationMs = Math.Max(1, durationMs);
+        _animationCompleted = completed;
+
+        _animationClock.Restart();
+        if (!_animationTimer.IsEnabled)
+        {
+            _animationTimer.Start();
+        }
+    }
+
+    private void OnAnimationTick(object? sender, EventArgs e)
+    {
+        var progress = DampedEasing.Progress(_animationClock.Elapsed.TotalMilliseconds, _animationDurationMs);
+        var eased = DampedEasing.Ease(progress);
+
+        _panelShift.X = _animationFrom + (_animationTo - _animationFrom) * eased;
+
+        if (progress < 1)
+        {
+            return;
+        }
+
+        _animationTimer.Stop();
+        _panelShift.X = _animationTo;
+
+        var completed = _animationCompleted;
+        _animationCompleted = null;
+        completed?.Invoke();
+    }
+
+    // ══ 几何 ═══════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// 按当前展开状态摆窗口：只改宽度、位置，不改高度（高度恒定，垂直居中）。
+    /// 单位换算：工作区/位置是物理像素，Width/ClientSize 是 DIP —— 必须乘 RenderScaling，
+    /// 否则 125% 缩放下高 DPI 屏会飞出屏幕（这条在 v2.2.1 胶囊上已经踩过一次）。
+    /// </summary>
+    private void ApplyGeometry(bool expanded)
+    {
+        try
+        {
+            var screen = ResolveScreen();
+            var workArea = screen.WorkingArea;
+
+            // 换算逻辑全在 SidebarGeometry 里（纯函数，有断言覆盖），这里只负责把结果套到窗口上。
+            var layout = SidebarGeometry.Compute(
+                workArea.X, workArea.Y, workArea.Width, workArea.Height,
+                screen.Scaling,
+                _settings.PanelWidth, _settings.PanelHeight, _settings.HandleWidth,
+                _settings.Edge, expanded);
+
+            // 必须同时改 Width/Height：Window 是 Layoutable，XAML 里写死的 Width/Height
+            // 会在下一次布局时把 ClientSize 顶回去（踩过：期望 444 实测 492）。
+            Width = layout.WidthDip;
+            Height = layout.HeightDip;
+            ClientSize = new Size(layout.WidthDip, layout.HeightDip);
+            Position = new PixelPoint(layout.X, layout.Y);
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("计算侧边栏位置失败（保持当前位置）", ex);
+        }
+    }
+
+    private Screen ResolveScreen()
+    {
+        try
+        {
+            var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+            if (screen is not null)
+            {
+                return screen;
+            }
+
+            return Screens.All.Count > 0 ? Screens.All[0] : throw new InvalidOperationException("没有可用显示器");
+        }
+        catch
+        {
+            return Screens.Primary ?? Screens.All[0];
+        }
+    }
+
+    private void OnScreensChanged(object? sender, EventArgs e)
+    {
+        // 分辨率/缩放/任务栏位置变化后重新贴合边缘。
+        Dispatcher.UIThread.Post(() => ApplyGeometry(_expanded));
+    }
+
+    // ══ 外观（左/右镜像）═══════════════════════════════════════════════════
+
+    private void ApplyEdge()
+    {
+        var left = _settings.Edge == SidebarEdge.Left;
+
+        // 注意：Window 自己也有 HorizontalAlignment 属性，直接写 HorizontalAlignment.Left
+        // 会被编译器当成"用实例访问静态枚举"，必须写全限定名。
+        Handle.HorizontalAlignment = left ? Avalonia.Layout.HorizontalAlignment.Left : Avalonia.Layout.HorizontalAlignment.Right;
+        Handle.CornerRadius = left ? new CornerRadius(0, 9, 9, 0) : new CornerRadius(9, 0, 0, 9);
+        Handle.Width = _settings.HandleWidth;
+        Handle.Height = HandleHeight;
+        Handle.BoxShadow = MakeShadow(left ? 3 : -3, 0, 10, 0x40);
+
+        PanelRoot.HorizontalAlignment = left ? Avalonia.Layout.HorizontalAlignment.Left : Avalonia.Layout.HorizontalAlignment.Right;
+        PanelRoot.Width = _settings.PanelWidth;
+        PanelRoot.Height = _settings.PanelHeight;
+        PanelRoot.BoxShadow = MakeShadow(left ? 2 : -2, 8, 30, 0x59);
+
+        // 箭头朝向跟着停靠边翻：左手边的把手朝右（›），右手边的朝左（‹）。
+        HandleChevron.Data = Geometry.Parse(left ? "M0,0 L4.2,4.6 L0,9.2" : "M4.2,0 L0,4.6 L4.2,9.2");
+        CollapseChevron.Data = Geometry.Parse(left ? "M7,2 L3,6.5 L7,11" : "M0,2 L4,6.5 L0,11");
+
+        DockChip.IsVisible = _settings.ShowDockChip;
+        DockChipLabel.Text = left ? "停靠 左侧" : "停靠 右侧";
+    }
+
+    private static BoxShadows MakeShadow(double offsetX, double offsetY, double blur, byte alpha)
+        => new(new BoxShadow
+        {
+            OffsetX = offsetX,
+            OffsetY = offsetY,
+            Blur = blur,
+            Spread = 0,
+            Color = Color.FromArgb(alpha, 0, 0, 0),
+        });
+
+    private void UpdateChrome()
+    {
+        if (!_settings.ShowDockChip)
+        {
+            DockChip.IsVisible = false;
+        }
+    }
+
+    // ══ 不抢焦点 ═══════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// 关键一步：给窗口加 WS_EX_NOACTIVATE。Avalonia 没有公开这个扩展样式，
+    /// 只能拿到 HWND 后直接改 ex-style；改了立即生效，不需要重建窗口。
+    /// </summary>
+    private void ApplyNoActivateWindowStyle()
+    {
+        try
+        {
+            var platformHandle = TryGetPlatformHandle();
+            if (platformHandle is null)
+            {
+                PluginLog.Warn("拿不到窗口 HWND，WS_EX_NOACTIVATE 未应用（点击按钮时可能抢焦点）");
+                return;
+            }
+
+            var hwnd = platformHandle.Handle;
+            var style = NativeMethods.GetExtendedStyle(hwnd);
+            NativeMethods.SetExtendedStyle(hwnd, style | NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TOOLWINDOW);
+            PluginLog.Info($"已应用 WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW（hwnd=0x{hwnd.ToInt64():X}）");
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("应用 WS_EX_NOACTIVATE 失败（已忽略，窗口仍可用）", ex);
+        }
+    }
+
+    /// <summary>把"前台窗口是不是我"写进日志，作为不抢焦点这条红线的证据。</summary>
+    public void LogFocusState(string tag)
+    {
+        try
+        {
+            var foreground = NativeMethods.GetForegroundWindow();
+            var mine = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            var stole = foreground != IntPtr.Zero && foreground == mine;
+            PluginLog.Info(
+                $"{tag}：前台=0x{foreground.ToInt64():X}「{NativeMethods.GetWindowTitle(foreground)}」 " +
+                $"本窗口=0x{mine.ToInt64():X} 抢焦点={(stole ? "是" : "否")}");
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("读取前台窗口失败（已忽略）", ex);
+        }
+    }
+
+    // ══ 点外部收回 ═════════════════════════════════════════════════════════
+
+    private void InstallOutsideClickHook()
+    {
+        if (!_settings.CollapseOnOutsideClick || _outsideClickHook.IsInstalled)
+        {
+            return;
+        }
+
+        _outsideClickHook.Install();
+    }
+
+    private void UninstallOutsideClickHook()
+    {
+        if (_outsideClickHook.IsInstalled)
+        {
+            _outsideClickHook.Uninstall();
+        }
+    }
+
+    private void OnGlobalButtonDown(int screenX, int screenY)
+    {
+        // 钩子回调在原生消息链上，必须甩回 UI 线程再动窗口。
+        Dispatcher.UIThread.Post(() => HandleOutsideClick(screenX, screenY));
+    }
+
+    private void HandleOutsideClick(int screenX, int screenY)
+    {
+        try
+        {
+            if (!_expanded || !_settings.CollapseOnOutsideClick)
+            {
+                return;
+            }
+
+            if (Stopwatch.GetElapsedTime(_expandedAtTimestamp).TotalMilliseconds < ExpandGuardMs)
+            {
+                return;
+            }
+
+            if (GetScreenBounds().Contains(new Point(screenX, screenY)))
+            {
+                return;
+            }
+
+            PluginLog.Info($"面板外点击 ({screenX},{screenY}) → 自动收起");
+            Collapse();
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("处理外部点击失败（已忽略）", ex);
+        }
+    }
+
+    /// <summary>窗口当前占用的屏幕矩形（物理像素）。用 Position + ClientSize 直接算，
+    /// 不依赖 PointToScreen —— 窗口无边框无装饰，客户区左上角就是窗口左上角。</summary>
+    private Rect GetScreenBounds()
+    {
+        var scale = RenderScaling > 0 ? RenderScaling : 1.0;
+        return new Rect(Position.X, Position.Y, ClientSize.Width * scale, ClientSize.Height * scale);
+    }
+
+    // ══ 交互 ═══════════════════════════════════════════════════════════════
+
+    private void OnHandlePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        Expand();
+    }
+
+    private void OnCollapsePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        Collapse();
+    }
+
+    /// <summary>点窗口内、面板外的透明区域（投影留白）也收回。</summary>
+    private void OnRootPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var point = e.GetPosition(PanelRoot);
+        var inside = point.X >= 0 && point.Y >= 0
+                     && point.X <= PanelRoot.Bounds.Width
+                     && point.Y <= PanelRoot.Bounds.Height;
+
+        if (inside || !_settings.CollapseOnOutsideClick)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        Collapse();
+    }
+
+    private void OnTilePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e))
+        {
+            return;
+        }
+
+        e.Handled = true;
+
+        if (sender is not Border { Tag: SidebarAction action } border)
+        {
+            return;
+        }
+
+        // 触摸屏没有 hover，按下必须给即时反馈，否则老师会以为没点上。
+        border.Opacity = 0.68;
+        DispatcherTimer.RunOnce(() => border.Opacity = 1.0, TimeSpan.FromMilliseconds(140));
+
+        StatusText.Text = $"「{action.Title}」第一阶段占位，尚未接入系统 API";
+        PluginLog.Info($"点击面板按钮：{action.Id}（{action.Title}）—— 占位，未执行任何系统操作");
+    }
+
+    private void OnDockChipPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e))
+        {
+            return;
+        }
+
+        e.Handled = true;
+
+        _settings.Edge = _settings.Edge == SidebarEdge.Left ? SidebarEdge.Right : SidebarEdge.Left;
+        ApplyEdge();
+        ApplyGeometry(_expanded);
+        _panelShift.X = _expanded ? 0 : CollapsedOffset;
+        _persist?.Invoke();
+
+        StatusText.Text = _settings.Edge == SidebarEdge.Left
+            ? "已切换到左侧停靠（已记住，下次启动保持）"
+            : "已切换到右侧停靠（已记住，下次启动保持）";
+        PluginLog.Info($"手动切换停靠边 → {_settings.Edge}");
+    }
+
+    /// <summary>鼠标左键、触摸、笔笔尖都算"主键按下"（一体机上 PointerType 是 Touch）。</summary>
+    private static bool IsPrimaryPress(PointerPressedEventArgs e)
+    {
+        if (e.Pointer.Type != PointerType.Mouse)
+        {
+            return true;
+        }
+
+        return e.GetCurrentPoint(null).Properties.IsLeftButtonPressed;
+    }
+
+    // ══ 占位按钮 ═══════════════════════════════════════════════════════════
+
+    private void BuildActions()
+    {
+        Actions.Clear();
+        Actions.Add(new SidebarAction
+        {
+            Id = "mute",
+            Title = "一键静音",
+            Subtitle = "关闭所有声音输出",
+            IconPath = "M11,5 L6.5,9 H3.5 V15 H6.5 L11,19 Z M15.5,9.5 L20.5,14.5 M20.5,9.5 L15.5,14.5",
+            Accent = Brush.Parse("#6FB3FF"),
+            IconBackground = Brush.Parse("#1F4C8FE0"),
+        });
+        Actions.Add(new SidebarAction
+        {
+            Id = "lock",
+            Title = "防呆锁屏",
+            Subtitle = "立即锁定大屏，防误碰",
+            IconPath = "M6.5,10.5 H17.5 A1.5,1.5 0 0 1 19,12 V19 A1.5,1.5 0 0 1 17.5,20.5 H6.5 A1.5,1.5 0 0 1 5,19 V12 A1.5,1.5 0 0 1 6.5,10.5 Z M8.5,10.5 V7.5 A3.5,3.5 0 0 1 15.5,7.5 V10.5",
+            Accent = Brush.Parse("#FFC46B"),
+            IconBackground = Brush.Parse("#1FF0A83C"),
+        });
+        Actions.Add(new SidebarAction
+        {
+            Id = "cleanup",
+            Title = "清理内存",
+            Subtitle = "释放后台占用",
+            IconPath = "M7,7 H17 V17 H7 Z M9.5,4 V7 M14.5,4 V7 M9.5,17 V20 M14.5,17 V20 M4,9.5 H7 M4,14.5 H7 M17,9.5 H20 M17,14.5 H20",
+            Accent = Brush.Parse("#5FE0C0"),
+            IconBackground = Brush.Parse("#1F2FBF9F"),
+        });
+    }
+}
