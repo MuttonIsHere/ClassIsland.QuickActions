@@ -43,7 +43,10 @@ public sealed class QuickActionsPlugin : PluginBase
                 slides.Start();
             }
 
-            var sidebar = new SidebarService(settings, store, system, whiteboard, media, slides);
+            var spotlight = new SpotlightService();
+            var timer = new TimerService();
+            var screenshot = new ScreenshotService(settings);
+            var sidebar = new SidebarService(settings, store, system, whiteboard, media, slides, spotlight, timer, screenshot);
 
             services.AddSingleton(store);
             services.AddSingleton(settings);
@@ -51,6 +54,9 @@ public sealed class QuickActionsPlugin : PluginBase
             services.AddSingleton(whiteboard);
             services.AddSingleton(media);
             services.AddSingleton(slides);
+            services.AddSingleton(spotlight);
+            services.AddSingleton(timer);
+            services.AddSingleton(screenshot);
             services.AddSingleton(sidebar);
 
             // 设置页单独兜底：注册失败不能影响侧边栏本身。

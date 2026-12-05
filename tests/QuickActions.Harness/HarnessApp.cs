@@ -113,6 +113,40 @@ internal sealed class HarnessApp : Application
         HarnessLog.Write(perFrame < 16.7 ? "RESULT: 整帧重绘满足 60fps（增量绘制只会更快）" : "RESULT: 整帧重绘超过 16.7ms，需进一步优化");
     }
 
+    /// <summary>截屏自检：截屏 → 保存 PNG → 复制剪贴板，并核对剪贴板确实有位图。</summary>
+    private static void RunScreenshotSelfTest()
+    {
+        HarnessLog.Write("== 截屏自检 ==");
+
+        try
+        {
+            var settings = new ClassIsland.QuickActions.Settings.QuickActionsSettings();
+            var svc = new ClassIsland.QuickActions.Services.ScreenshotService(settings);
+            var msg = svc.Capture();
+            HarnessLog.Write($"1) {msg}");
+
+            var folder = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots");
+            var latest = System.IO.Directory.Exists(folder)
+                ? System.IO.Directory.GetFiles(folder, "*.png")
+                    .OrderByDescending(System.IO.File.GetLastWriteTime).FirstOrDefault()
+                : null;
+
+            HarnessLog.Write($"2) 最新截图：{latest ?? "(无)"}" +
+                             (latest is null ? "" : $"（{new System.IO.FileInfo(latest).Length} 字节）"));
+
+            var hasDib = ClassIsland.QuickActions.Services.ScreenshotService.ClipboardHasImage();
+            HarnessLog.Write($"3) 剪贴板有位图 = {hasDib}");
+            HarnessLog.Write(latest is not null && hasDib
+                ? "RESULT: 截屏 + 保存 + 剪贴板 全部通过"
+                : "RESULT: 有不符合预期的项，见上");
+        }
+        catch (Exception ex)
+        {
+            HarnessLog.Write("截屏自检异常：" + ex);
+        }
+    }
+
     /// <summary>
     /// 模块四自检：台账往返 + 演示软件探测 + COM 不可用时的降级文案。
     /// 刻意不启动 Office：那会在用户屏幕上弹窗，且首次启动要十几秒。
@@ -561,6 +595,18 @@ internal sealed class HarnessApp : Application
             return;
         }
 
+        if (options.SelfTestScreenshot)
+        {
+            // 剪贴板需要消息循环，延后到窗口初始化后再跑。
+            Dispatcher.UIThread.Post(() =>
+            {
+                RunScreenshotSelfTest();
+                ShutdownApp();
+            });
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
         if (options.SelfTestMedia)
         {
             _ = RunMediaSelfTest();
@@ -662,6 +708,24 @@ internal sealed class HarnessApp : Application
                 HarnessLog.Write("media card preview ready");
                 ShutdownApp();
             }, TimeSpan.FromMilliseconds(options.ShowWhiteboardMs > 0 ? options.ShowWhiteboardMs : 9000));
+        }
+
+        if (options.ShowTimer)
+        {
+            var timer = new ClassIsland.QuickActions.Services.TimerService();
+            DispatcherTimer.RunOnce(() => timer.Show(), TimeSpan.FromMilliseconds(300));
+            DispatcherTimer.RunOnce(() => { HarnessLog.Write("timer shown"); ShutdownApp(); }, TimeSpan.FromMilliseconds(9000));
+        }
+
+        if (options.ShowSpotlight)
+        {
+            var spotlight = new ClassIsland.QuickActions.Services.SpotlightService();
+            DispatcherTimer.RunOnce(() => spotlight.Enter(), TimeSpan.FromMilliseconds(300));
+            DispatcherTimer.RunOnce(() =>
+            {
+                HarnessLog.Write("spotlight shown (center highlight)");
+                ShutdownApp();
+            }, TimeSpan.FromMilliseconds(9000));
         }
 
         if (options.ShowMarquee)

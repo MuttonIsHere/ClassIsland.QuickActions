@@ -1,0 +1,25 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:ClassIsland.QuickActions.UI"
+        x:Class="ClassIsland.QuickActions.UI.SpotlightWindow"
+        Title="聚光灯"
+        SystemDecorations="None"
+        WindowState="FullScreen"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent">
+
+  <Grid>
+    <ui:SpotlightOverlay x:Name="Overlay" />
+
+    <!-- 退出提示（半透明，不挡高亮区） -->
+    <Border HorizontalAlignment="Right" VerticalAlignment="Bottom"
+            Margin="0,0,24,24" Padding="12,7" CornerRadius="8"
+            Background="#3F000000" IsHitTestVisible="False">
+      <TextBlock x:Name="HintText" Text="按 Esc 两次退出聚光灯"
+                 FontSize="12" Foreground="#D8E6F2" />
+    </Border>
+  </Grid>
+</Window>

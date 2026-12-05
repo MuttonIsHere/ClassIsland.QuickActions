@@ -20,6 +20,9 @@ internal sealed class HarnessOptions
     public bool SelfTestMedia { get; private set; }
     public bool ShowMediaCard { get; private set; }
     public bool ShowMarquee { get; private set; }
+    public bool ShowSpotlight { get; private set; }
+    public bool ShowTimer { get; private set; }
+    public bool SelfTestScreenshot { get; private set; }
     public bool SelfTestMuteGuard { get; private set; }
     public bool SelfTestSlide { get; private set; }
     public bool Backdrop { get; private set; } = true;
@@ -72,6 +75,15 @@ internal sealed class HarnessOptions
                     break;
                 case "--show-marquee":
                     options.ShowMarquee = true;
+                    break;
+                case "--show-spotlight":
+                    options.ShowSpotlight = true;
+                    break;
+                case "--show-timer":
+                    options.ShowTimer = true;
+                    break;
+                case "--selftest-screenshot":
+                    options.SelfTestScreenshot = true;
                     break;
                 case "--selftest-media":
                     options.SelfTestMedia = true;

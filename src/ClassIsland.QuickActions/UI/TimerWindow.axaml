@@ -1,0 +1,78 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ClassIsland.QuickActions.UI.TimerWindow"
+        Title="倒计时"
+        Width="360" Height="272"
+        SystemDecorations="None"
+        CanResize="False" CanMinimize="False" CanMaximize="False"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        WindowStartupLocation="CenterScreen"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent">
+
+  <Border CornerRadius="18" Background="#F2142130" BorderBrush="#2FFFFFFF" BorderThickness="1"
+          BoxShadow="2 8 30 0 #59000000">
+    <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="22,16,22,16">
+
+      <!-- 标题 + 关闭 -->
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+        <TextBlock Text="快捷倒计时" FontSize="14" FontWeight="SemiBold" Foreground="#F3F8FE"
+                   VerticalAlignment="Center" />
+        <Border Grid.Column="1" x:Name="CloseButton" Width="26" Height="26" CornerRadius="8"
+                Background="#14FFFFFF" Cursor="Hand" ToolTip.Tip="关闭"
+                PointerPressed="OnClosePressed">
+          <TextBlock Text="✕" FontSize="13" Foreground="#9FB4C9"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+      </Grid>
+
+      <!-- 大字号剩余时间 -->
+      <TextBlock Grid.Row="1" x:Name="TimeText" Text="05:00"
+                 FontSize="58" FontWeight="Bold" Foreground="#7FC4FF"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+
+      <!-- 状态提示 -->
+      <TextBlock Grid.Row="2" x:Name="StatusText" Text="选一个时长开始"
+                 FontSize="12" Foreground="#8FA6BC"
+                 HorizontalAlignment="Center" Margin="0,0,0,12" />
+
+      <!-- 三个快捷时长 -->
+      <Grid Grid.Row="3" ColumnDefinitions="*,*,*" >
+        <Border Grid.Column="0" x:Name="Btn5" Classes="timer" Margin="0,0,5,0"
+                PointerPressed="OnQuick5">
+          <TextBlock Text="5 分钟" FontSize="15" FontWeight="SemiBold" Foreground="#EAF3FF"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+        <Border Grid.Column="1" x:Name="Btn10" Classes="timer" Margin="3,0"
+                PointerPressed="OnQuick10">
+          <TextBlock Text="10 分钟" FontSize="15" FontWeight="SemiBold" Foreground="#EAF3FF"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+        <Border Grid.Column="2" x:Name="Btn15" Classes="timer" Margin="5,0,0,0"
+                PointerPressed="OnQuick15">
+          <TextBlock Text="15 分钟" FontSize="15" FontWeight="SemiBold" Foreground="#EAF3FF"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+      </Grid>
+    </Grid>
+  </Border>
+
+  <Window.Styles>
+    <Style Selector="Border.timer">
+      <Setter Property="Height" Value="44" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Background" Value="#2A3D9BEA" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.timer:pointerover">
+      <Setter Property="Background" Value="#3A4DB5F5" />
+    </Style>
+  </Window.Styles>
+</Window>

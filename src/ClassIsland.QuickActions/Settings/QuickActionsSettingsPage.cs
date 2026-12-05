@@ -39,6 +39,9 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     private CheckBox? _moduleWhiteboardCheck;
     private CheckBox? _moduleMediaCheck;
     private CheckBox? _moduleSlideCheck;
+    private CheckBox? _moduleSpotlightCheck;
+    private CheckBox? _moduleTimerCheck;
+    private CheckBox? _moduleScreenshotCheck;
     private TextBox? _lockPasswordBox;
     private CheckBox? _clearPasswordCheck;
     private TextBox? _lockHotkeyBox;
@@ -170,6 +173,28 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
             Margin = new Thickness(0, 0, 0, 8),
         };
         root.Children.Add(_moduleSlideCheck);
+
+        _moduleSpotlightCheck = new CheckBox
+        {
+            Content = "聚光灯：全屏遮罩 + 羽化高亮圆（教学神器）",
+            Margin = new Thickness(0, 0, 0, 2),
+        };
+        root.Children.Add(_moduleSpotlightCheck);
+
+        _moduleTimerCheck = new CheckBox
+        {
+            Content = "快捷倒计时：5 / 10 / 15 分钟（教学神器）",
+            Margin = new Thickness(0, 0, 0, 2),
+        };
+        root.Children.Add(_moduleTimerCheck);
+
+        _moduleScreenshotCheck = new CheckBox
+        {
+            Content = "一键截屏：保存 + 复制到剪贴板（教学神器）",
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        root.Children.Add(_moduleScreenshotCheck);
+
         root.Children.Add(Hint("关掉不用的模块，侧边栏里就不显示对应按钮，监听也会一并停止。"));
 
         // ── 锁屏 ──
@@ -368,6 +393,9 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         settings.EnableWhiteboard = _moduleWhiteboardCheck?.IsChecked ?? settings.EnableWhiteboard;
         settings.EnableMedia = _moduleMediaCheck?.IsChecked ?? settings.EnableMedia;
         settings.EnableSlideResume = _moduleSlideCheck?.IsChecked ?? settings.EnableSlideResume;
+        settings.EnableSpotlight = _moduleSpotlightCheck?.IsChecked ?? settings.EnableSpotlight;
+        settings.EnableTimer = _moduleTimerCheck?.IsChecked ?? settings.EnableTimer;
+        settings.EnableScreenshot = _moduleScreenshotCheck?.IsChecked ?? settings.EnableScreenshot;
         settings.LockAutoUnlockSeconds = (int)(_lockAutoUnlockBox?.Value ?? settings.LockAutoUnlockSeconds);
         settings.LockHotkey = (_lockHotkeyBox?.Text ?? settings.LockHotkey).Trim();
 
@@ -398,6 +426,9 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         if (_moduleWhiteboardCheck is not null) _moduleWhiteboardCheck.IsChecked = _settings.EnableWhiteboard;
         if (_moduleMediaCheck is not null) _moduleMediaCheck.IsChecked = _settings.EnableMedia;
         if (_moduleSlideCheck is not null) _moduleSlideCheck.IsChecked = _settings.EnableSlideResume;
+        if (_moduleSpotlightCheck is not null) _moduleSpotlightCheck.IsChecked = _settings.EnableSpotlight;
+        if (_moduleTimerCheck is not null) _moduleTimerCheck.IsChecked = _settings.EnableTimer;
+        if (_moduleScreenshotCheck is not null) _moduleScreenshotCheck.IsChecked = _settings.EnableScreenshot;
         if (_lockAutoUnlockBox is not null) _lockAutoUnlockBox.Value = _settings.LockAutoUnlockSeconds;
         if (_lockHotkeyBox is not null) _lockHotkeyBox.Text = _settings.LockHotkey;
         if (_lockPasswordBox is not null)

@@ -67,6 +67,9 @@ public partial class SidebarWindow : Window
     private readonly WhiteboardService? _whiteboard;
     private readonly MediaSessionService? _media;
     private readonly Slides.SlideMonitor? _slides;
+    private readonly SpotlightService? _spotlight;
+    private readonly TimerService? _timer;
+    private readonly ScreenshotService? _screenshot;
     private readonly DispatcherTimer? _systemStateTimer;
 
     private double _animationFrom;
@@ -87,7 +90,10 @@ public partial class SidebarWindow : Window
         SystemControlService? system = null,
         WhiteboardService? whiteboard = null,
         MediaSessionService? media = null,
-        Slides.SlideMonitor? slides = null)
+        Slides.SlideMonitor? slides = null,
+        SpotlightService? spotlight = null,
+        TimerService? timer = null,
+        ScreenshotService? screenshot = null)
     {
         _settings = settings;
         _persist = persist;
@@ -95,6 +101,9 @@ public partial class SidebarWindow : Window
         _whiteboard = whiteboard;
         _media = media;
         _slides = slides;
+        _spotlight = spotlight;
+        _timer = timer;
+        _screenshot = screenshot;
         _settings.Normalize();
 
         if (_slides is not null)
@@ -626,6 +635,18 @@ public partial class SidebarWindow : Window
                     OnWhiteboardPressed();
                     break;
 
+                case "spotlight":
+                    OnSpotlightPressed();
+                    break;
+
+                case "timer":
+                    OnTimerPressed();
+                    break;
+
+                case "screenshot":
+                    OnScreenshotPressed();
+                    break;
+
                 default:
                     StatusText.Text = $"「{action.Title}」尚未实现";
                     PluginLog.Warn($"点击了未实现的按钮：{action.Id}");
@@ -721,6 +742,61 @@ public partial class SidebarWindow : Window
         action.Subtitle = active ? $"{_whiteboard.ItemCount} 条笔迹 · 点击结束" : "画笔 / 橡皮 / 三档粗细";
         action.IsActive = active;
         action.Accent = Brush.Parse(active ? "#FFC46B" : "#B79CFF");
+    }
+
+    private void OnSpotlightPressed()
+    {
+        if (_spotlight is null)
+        {
+            StatusText.Text = "聚光灯暂不可用";
+            return;
+        }
+
+        // 先收起自己，别和全屏遮罩打架。
+        Collapse(animate: false);
+        _spotlight.Toggle();
+        StatusText.Text = _spotlight.IsActive
+            ? "聚光灯已开启：移动鼠标聚焦，双 Esc 退出"
+            : "聚光灯已关闭";
+        PluginLog.Info($"聚光灯 → {(_spotlight.IsActive ? "开启" : "关闭")}");
+    }
+
+    private void OnTimerPressed()
+    {
+        if (_timer is null)
+        {
+            StatusText.Text = "倒计时暂不可用";
+            return;
+        }
+
+        _timer.Show();
+        StatusText.Text = "倒计时已弹出（不抢焦点，选 5/10/15 分钟）";
+    }
+
+    private void OnScreenshotPressed()
+    {
+        if (_screenshot is null)
+        {
+            StatusText.Text = "截屏暂不可用";
+            return;
+        }
+
+        StatusText.Text = "正在截屏…";
+        _ = System.Threading.Tasks.Task.Run(() =>
+        {
+            string message;
+            try
+            {
+                message = _screenshot.Capture();
+            }
+            catch (Exception ex)
+            {
+                message = "截屏失败：" + ex.Message;
+                PluginLog.Error("截屏失败", ex);
+            }
+
+            Dispatcher.UIThread.Post(() => StatusText.Text = message);
+        });
     }
 
     /// <summary>把服务里的静音状态刷到按钮上（图标、文案、配色一起变）。</summary>
@@ -861,6 +937,48 @@ public partial class SidebarWindow : Window
                 IconPath = "M4,20 L5.6,15.4 L16,5 L19,8 L8.6,18.4 Z M14,7 L17,10",
                 Accent = Brush.Parse("#B79CFF"),
                 IconBackground = Brush.Parse("#1F8E6AF0"),
+            });
+        }
+
+        // 教学神器：聚光灯
+        if (_settings.EnableSpotlight)
+        {
+            Actions.Add(new SidebarAction
+            {
+                Id = "spotlight",
+                Title = "聚光灯",
+                Subtitle = "聚焦重点 · 羽化高亮",
+                IconPath = "M12.5,2.5 L5.5,12.5 H10.5 L9,21 L17.5,10 H12.2 Z",
+                Accent = Brush.Parse("#FFD66B"),
+                IconBackground = Brush.Parse("#1FF0B83C"),
+            });
+        }
+
+        // 教学神器：快捷倒计时
+        if (_settings.EnableTimer)
+        {
+            Actions.Add(new SidebarAction
+            {
+                Id = "timer",
+                Title = "倒计时",
+                Subtitle = "5 / 10 / 15 分钟",
+                IconPath = "M12,3 A9,9 0 1 0 12,21 A9,9 0 0 0 12,3 Z M12,7 V12 L15.5,14",
+                Accent = Brush.Parse("#6FD6A0"),
+                IconBackground = Brush.Parse("#1F2FBF9F"),
+            });
+        }
+
+        // 教学神器：一键截屏
+        if (_settings.EnableScreenshot)
+        {
+            Actions.Add(new SidebarAction
+            {
+                Id = "screenshot",
+                Title = "一键截屏",
+                Subtitle = "保存 + 复制到剪贴板",
+                IconPath = "M4,7 H8 L10,5 H14 L16,7 H20 A2,2 0 0 1 22,9 V19 A2,2 0 0 1 20,21 H4 A2,2 0 0 1 2,19 V9 A2,2 0 0 1 4,7 Z M12,18 A4.5,4.5 0 1 0 12,9 A4.5,4.5 0 0 0 12,18 Z M12,16 A2.5,2.5 0 1 1 12,11 A2.5,2.5 0 0 1 12,16 Z",
+                Accent = Brush.Parse("#8FB8E8"),
+                IconBackground = Brush.Parse("#1F4C8FE0"),
             });
         }
 

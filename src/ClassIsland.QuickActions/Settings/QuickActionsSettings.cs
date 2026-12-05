@@ -77,6 +77,20 @@ public sealed class QuickActionsSettings
     /// <summary>模块四：课件续页（未实现，先留开关）。</summary>
     public bool EnableSlideResume { get; set; } = true;
 
+    // ── 教学神器（v1.1）────────────────────────────────────────────────
+
+    /// <summary>聚光灯：全屏遮罩 + 鼠标周围羽化高亮圆。</summary>
+    public bool EnableSpotlight { get; set; } = true;
+
+    /// <summary>快捷倒计时：5/10/15 分钟。</summary>
+    public bool EnableTimer { get; set; } = true;
+
+    /// <summary>一键截屏：截屏 + 保存 + 剪贴板。</summary>
+    public bool EnableScreenshot { get; set; } = true;
+
+    /// <summary>截屏保存目录；空串表示用系统「图片」目录下的 Screenshots 子目录。</summary>
+    public string ScreenshotFolder { get; set; } = string.Empty;
+
     // ── 锁屏 ────────────────────────────────────────────────────────────
 
     /// <summary>解锁口令的 SHA-256 十六进制；空串表示只允许 Ctrl+Alt+L 解锁。</summary>
