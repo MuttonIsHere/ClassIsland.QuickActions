@@ -10,6 +10,7 @@
 // 页码写入台账加了去重：同一份课件同一页只写一次，避免每 2 秒刷一次磁盘。
 
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using ClassIsland.QuickActions.Logging;
 
@@ -45,6 +46,9 @@ public sealed class SlideMonitor : IDisposable
 
     /// <summary>是否可以"从上次那页继续"。</summary>
     public bool CanResume => Snapshot is not null && (Record is not null || Snapshot.Showing);
+
+    /// <summary>台账里的全部课件记录（上课联动挑选「未讲完」的课件用）。</summary>
+    public IReadOnlyList<SlideRecord> Records => _ledger.All();
 
     /// <summary>状态变化（可能来自线程池线程，订阅方自己编组）。</summary>
     public event Action? Changed;
@@ -188,6 +192,24 @@ public sealed class SlideMonitor : IDisposable
         }
 
         return string.IsNullOrWhiteSpace(error) ? "续播失败（暂不支持当前课件）" : $"续播失败：{error}";
+    }
+
+    /// <summary>从台账里指定的一条记录续播（上课联动卡片用，不要求当前有活跃快照）。</summary>
+    public string ResumeRecord(SlideRecord record)
+    {
+        if (record is null)
+        {
+            return "没有可续播的记录";
+        }
+
+        var page = Math.Max(1, record.LastPage);
+        var ok = _bridge.TryResume(record.Path, record.Name, page, out var error);
+        if (ok)
+        {
+            return $"已从第 {page} 页开始放映";
+        }
+
+        return string.IsNullOrWhiteSpace(error) ? "续播失败（课件可能未打开）" : $"续播失败：{error}";
     }
 
     public void Dispose()

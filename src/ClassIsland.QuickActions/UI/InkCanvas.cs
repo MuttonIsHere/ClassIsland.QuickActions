@@ -88,12 +88,13 @@ public sealed class InkCanvas : Control
 
     /// <summary>
     /// 实际用于落笔的颜色。整条笔迹只用一个纯色画刷，绝不逐点做颜色渐变插值。
-    /// 荧光笔保持半透明（透出下方课件），但 alpha 从 88 提到 168 —— 之前 88 太透，
-    /// 在白色 PPT 上被背景冲淡，视觉上就像「画到一半变白了」。
+    /// · 荧光笔半透明（透过它仍能看到下面的课件，alpha 168 在白色课件上也清晰）；
+    /// · 粉笔用「近白 + 冷灰」(#EBF5F6F8)，并额外描一圈淡灰边（见 InkStroke.Draw），
+    ///   否则纯白画在白底 PPT 上等于隐形 —— 这正是之前「粉笔没效果」的根因。
     /// </summary>
     public Color EffectiveColor => _style switch
     {
-        InkStyle.Chalk => Color.FromArgb(255, 255, 255, 255),
+        InkStyle.Chalk => Color.FromArgb(235, 245, 246, 248),
         InkStyle.Highlighter => Color.FromArgb(168, _color.R, _color.G, _color.B),
         _ => Color.FromArgb(255, _color.R, _color.G, _color.B),
     };
@@ -129,7 +130,7 @@ public sealed class InkCanvas : Control
         var width = InkWidth.Compute(EffectiveBaseWidth, 0, pressure);
         _smoothedWidth = width;
         _lastTimestamp = timestampMs;
-        _live = InkStroke.Start(EffectiveColor, EffectiveBaseWidth, point, width);
+        _live = InkStroke.Start(EffectiveColor, EffectiveBaseWidth, point, width, _style);
         InvalidateVisual();
     }
 

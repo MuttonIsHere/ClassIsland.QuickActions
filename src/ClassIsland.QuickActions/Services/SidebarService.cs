@@ -27,6 +27,7 @@ public sealed class SidebarService : IDisposable
     private readonly SpotlightService? _spotlight;
     private readonly TimerService? _timer;
     private readonly ScreenshotService? _screenshot;
+    private readonly LessonHookService? _lessonHook;
 
     private SidebarWindow? _window;
 
@@ -39,7 +40,8 @@ public sealed class SidebarService : IDisposable
         Slides.SlideMonitor? slides = null,
         SpotlightService? spotlight = null,
         TimerService? timer = null,
-        ScreenshotService? screenshot = null)
+        ScreenshotService? screenshot = null,
+        LessonHookService? lessonHook = null)
     {
         _settings = settings;
         _store = store;
@@ -50,6 +52,7 @@ public sealed class SidebarService : IDisposable
         _spotlight = spotlight;
         _timer = timer;
         _screenshot = screenshot;
+        _lessonHook = lessonHook;
     }
 
     public QuickActionsSettings Settings => _settings;
@@ -87,7 +90,7 @@ public sealed class SidebarService : IDisposable
                 return;
             }
 
-            _window = new SidebarWindow(_settings, Persist, _system, _whiteboard, _media, _slides, _spotlight, _timer, _screenshot);
+            _window = new SidebarWindow(_settings, Persist, _system, _whiteboard, _media, _slides, _spotlight, _timer, _screenshot, _lessonHook);
             _window.Closed += (_, _) =>
             {
                 PluginLog.Info("侧边栏窗口已关闭");

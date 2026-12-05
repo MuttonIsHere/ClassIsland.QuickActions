@@ -59,8 +59,15 @@ public sealed class QuickActionsSettings
 
     // ── 模块开关（老师可以只留基础功能）────────────────────────────────
 
-    /// <summary>模块一：系统控制（静音 / 锁屏 / 清内存）。</summary>
+    /// <summary>模块一：系统控制（锁屏 / 清内存）。</summary>
     public bool EnableSystemControl { get; set; } = true;
+
+    /// <summary>
+    /// 实验性：是否显示「一键静音」按钮。<b>默认关闭</b> ——
+    /// 部分声卡驱动在「解除静音」时会把主音量拨到 100%，容易把老师耳朵震聋。
+    /// 默认砍掉这个按钮，想要的老师在设置里手动开。
+    /// </summary>
+    public bool EnableMuteButton { get; set; }
 
     /// <summary>模块二：白板画笔。</summary>
     public bool EnableWhiteboard { get; set; } = true;

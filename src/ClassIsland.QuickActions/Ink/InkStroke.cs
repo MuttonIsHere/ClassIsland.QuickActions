@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Media;
+using ClassIsland.QuickActions.UI;
 
 namespace ClassIsland.QuickActions.Ink;
 
@@ -63,10 +64,15 @@ internal sealed class InkChunk
         return Geometry;
     }
 
-    public void Draw(DrawingContext context, IBrush brush)
+    public void Draw(DrawingContext context, IBrush brush, IPen? edgePen = null)
     {
         if (_points.Count == 1)
         {
+            if (edgePen is not null)
+            {
+                context.DrawEllipse(null, edgePen, _points[0], _widths[0] / 2 + 0.6, _widths[0] / 2 + 0.6);
+            }
+
             context.DrawEllipse(brush, null, _points[0], _widths[0] / 2, _widths[0] / 2);
             return;
         }
@@ -74,7 +80,19 @@ internal sealed class InkChunk
         var geometry = GetGeometry();
         if (geometry is not null)
         {
+            // 粉笔：先描一圈淡灰边，再盖近白主线 —— 白底可见、黑底也有质感。
+            if (edgePen is not null)
+            {
+                context.DrawGeometry(null, edgePen, geometry);
+            }
+
             context.DrawGeometry(brush, null, geometry);
+        }
+
+        if (edgePen is not null)
+        {
+            context.DrawEllipse(null, edgePen, _points[0], _widths[0] / 2 + 0.6, _widths[0] / 2 + 0.6);
+            context.DrawEllipse(null, edgePen, _points[^1], _widths[^1] / 2 + 0.6, _widths[^1] / 2 + 0.6);
         }
 
         context.DrawEllipse(brush, null, _points[0], _widths[0] / 2, _widths[0] / 2);
@@ -140,10 +158,11 @@ public sealed class InkStroke : IInkItem
     private readonly List<InkChunk> _chunks = new();
     private InkChunk _tail = new();
 
-    private InkStroke(Color color, double baseWidth, Point start, double width)
+    private InkStroke(Color color, double baseWidth, Point start, double width, InkStyle style)
     {
         Color = color;
         BaseWidth = baseWidth;
+        Style = style;
         Brush = new SolidColorBrush(color);
         _tail.Add(start, width);
         _chunks.Add(_tail);
@@ -153,14 +172,20 @@ public sealed class InkStroke : IInkItem
 
     public double BaseWidth { get; }
 
+    public InkStyle Style { get; }
+
     public IBrush Brush { get; }
+
+    /// <summary>粉笔描边笔：淡冷灰，只露 0.6px，刚好勾出粉笔的粗糙轮廓。</summary>
+    private static readonly IPen ChalkEdgePen =
+        new Pen(new SolidColorBrush(Color.FromArgb(95, 40, 48, 60)), 1.2, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
 
     public int PointCount { get; private set; } = 1;
 
     public Point LastPoint => _tail.Last;
 
-    public static InkStroke Start(Color color, double baseWidth, Point point, double width)
-        => new(color, baseWidth, point, width);
+    public static InkStroke Start(Color color, double baseWidth, Point point, double width, InkStyle style = InkStyle.Normal)
+        => new(color, baseWidth, point, width, style);
 
     public bool AddPoint(Point point, double width)
     {
@@ -195,6 +220,16 @@ public sealed class InkStroke : IInkItem
 
     public void Draw(DrawingContext context)
     {
+        if (Style == InkStyle.Chalk)
+        {
+            for (var i = 0; i < _chunks.Count; i++)
+            {
+                _chunks[i].Draw(context, Brush, ChalkEdgePen);
+            }
+
+            return;
+        }
+
         for (var i = 0; i < _chunks.Count; i++)
         {
             _chunks[i].Draw(context, Brush);

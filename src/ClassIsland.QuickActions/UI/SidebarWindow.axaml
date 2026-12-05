@@ -16,22 +16,42 @@
         Focusable="False">
 
   <!--
-    结构（左停靠时，右停靠整体镜像）：
-      RootGrid
-      ├─ Handle      10×112 的把手，永远贴屏幕边缘、垂直居中；收起时这是唯一可见的东西
-      └─ PanelRoot   264×452 的面板，靠 RenderTransform(TranslateTransform) 滑出/滑入
-    窗口宽度：展开 = 面板宽 + 26（给投影留位置）；收起 = 把手宽（10）。
-    面板本身不做尺寸动画 —— 窗口只在动画开始/结束各改一次宽度，滑动手感全部由 TranslateTransform 负责。
+    v1.2.0：264px 内四个可折叠分区——
+      🎵 媒体与控制（媒体卡片、倒计时）
+      📊 课件与教学（续播提示、课件卡片、聚光灯、截屏）
+      ✏️ 课堂批注（白板）
+      ⚙️ 系统综合（锁屏、清理）
+    每个分区标题行可点击折叠；模块关闭后对应分区自动隐藏。
   -->
 
+  <Window.Resources>
+    <DataTemplate x:Key="ActionTile" x:DataType="ui:SidebarAction">
+      <Border Classes="tile" Tag="{Binding}" PointerPressed="OnTilePressed" Margin="0,0,0,0">
+        <Grid ColumnDefinitions="Auto,*">
+          <Border Width="34" Height="34" CornerRadius="10" Background="{Binding IconBackground}"
+                  VerticalAlignment="Center">
+            <Path Data="{Binding IconPath}" Stroke="{Binding Accent}" StrokeThickness="1.8"
+                  StrokeLineCap="Round" StrokeJoin="Round"
+                  Stretch="Uniform" Width="19" Height="19"
+                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="1">
+            <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="#F0F6FC" />
+            <TextBlock Text="{Binding Subtitle}" FontSize="10.5" Foreground="#8AA1B8"
+                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </Window.Resources>
+
   <Window.Styles>
-    <!-- 大按钮：用手指点，所以高度给到 64+，圆角 13，留足热区 -->
     <Style Selector="Border.tile">
       <Setter Property="Background" Value="#12FFFFFF" />
       <Setter Property="BorderBrush" Value="#1AFFFFFF" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="13" />
-      <Setter Property="Padding" Value="12,11" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Padding" Value="9,8" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Transitions">
         <Transitions>
@@ -45,7 +65,6 @@
       <Setter Property="BorderBrush" Value="#33FFFFFF" />
     </Style>
 
-    <!-- 底部小胶囊（停靠切换 / 版本号） -->
     <Style Selector="Border.chip">
       <Setter Property="Background" Value="#12FFFFFF" />
       <Setter Property="BorderBrush" Value="#1FFFFFFF" />
@@ -55,6 +74,15 @@
     </Style>
     <Style Selector="Border.chip:pointerover">
       <Setter Property="Background" Value="#22FFFFFF" />
+    </Style>
+
+    <!-- 折叠分区外框 -->
+    <Style Selector="Border.group">
+      <Setter Property="Background" Value="#0DFFFFFF" />
+      <Setter Property="BorderBrush" Value="#17FFFFFF" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="13" />
+      <Setter Property="Padding" Value="10,8" />
     </Style>
   </Window.Styles>
 
@@ -82,15 +110,13 @@
               StrokeLineCap="Round" StrokeJoin="Round"
               Stretch="Uniform" Width="5" Height="10"
               HorizontalAlignment="Center" VerticalAlignment="Center" />
-        <!-- 收起态的状态指示点：静音=红，播放中=蓝，有会话但暂停=灰（10px 宽的把手只放得下 6px 的点） -->
         <Ellipse x:Name="HandleDot" Width="6" Height="6" IsVisible="False"
                  HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,9"
                  Fill="#7FC4FF" />
       </Grid>
     </Border>
 
-    <!-- 收起态歌名条：正在播放时，把手旁竖排显示歌名（最多 7 字 + …）。
-         位置/圆角/朝向由 ApplyEdge 按停靠边镜像。 -->
+    <!-- 收起态歌名条 -->
     <Border x:Name="MediaMarquee"
             Width="22" Height="112"
             IsVisible="False"
@@ -109,7 +135,6 @@
             ClipToBounds="True"
             BoxShadow="2 8 30 0 #59000000">
       <Grid>
-        <!-- 底色：深海军蓝渐变，比纯黑柔和，压在 PPT 上也读得清字 -->
         <Border CornerRadius="16">
           <Border.Background>
             <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
@@ -120,7 +145,6 @@
           </Border.Background>
         </Border>
 
-        <!-- 顶部冷光：让面板不是一块死板子 -->
         <Border CornerRadius="16" IsHitTestVisible="False">
           <Border.Background>
             <RadialGradientBrush Center="12%,4%" GradientOrigin="12%,4%" RadiusX="85%" RadiusY="60%">
@@ -130,23 +154,21 @@
           </Border.Background>
         </Border>
 
-        <!-- 1px 内描边：和背景内容分离 -->
         <Border CornerRadius="16" BorderThickness="1" BorderBrush="#22FFFFFF" IsHitTestVisible="False" />
 
-        <!-- 内容 -->
-        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Margin="14,16,14,12">
+        <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="12,14,12,10">
 
           <!-- 标题 -->
           <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
-            <Border Width="36" Height="38" CornerRadius="11"
+            <Border Width="34" Height="36" CornerRadius="11"
                     Background="#263D9BEA" BorderBrush="#553D9BEA" BorderThickness="1">
               <Path Data="M12.5,2.5 L5.5,12.5 H10.5 L9,21 L17.5,10 H12.2 Z"
-                    Fill="#7FC4FF" Stretch="Uniform" Width="16" Height="17"
+                    Fill="#7FC4FF" Stretch="Uniform" Width="15" Height="16"
                     HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="2">
-              <TextBlock Text="控制中心" FontSize="15.5" FontWeight="SemiBold" Foreground="#F3F8FE" />
-              <TextBlock Text="QUICK ACTIONS" FontSize="9" LetterSpacing="1.6" Foreground="#7E96AE" />
+              <TextBlock Text="控制中心" FontSize="15" FontWeight="SemiBold" Foreground="#F3F8FE" />
+              <TextBlock Text="QUICK ACTIONS" FontSize="8.5" LetterSpacing="1.4" Foreground="#7E96AE" />
             </StackPanel>
             <Border Grid.Column="2" x:Name="CollapseChip" Width="26" Height="26" CornerRadius="8"
                     Background="#14FFFFFF" VerticalAlignment="Top" Cursor="Hand"
@@ -160,118 +182,213 @@
             </Border>
           </Grid>
 
-          <Border Grid.Row="1" Height="1" Background="#1AFFFFFF" Margin="0,12,0,10" />
+          <Border Grid.Row="1" Height="1" Background="#1AFFFFFF" Margin="0,10,0,8" />
 
-          <!-- 三个大按钮（第一阶段占位） -->
-          <StackPanel Grid.Row="2" Spacing="0">
-          <!-- 模块四：课件续页 -->
-          <Border x:Name="SlideCard" IsVisible="False" Margin="0,0,0,8"
-                  Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1"
-                  CornerRadius="12" Padding="10,8">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel VerticalAlignment="Center" Spacing="2">
-                <TextBlock x:Name="SlideStatusText" Text="正在检测课件…" FontSize="12.5" FontWeight="SemiBold"
-                           Foreground="#EAF3FF" TextTrimming="CharacterEllipsis" MaxLines="1" />
-                <TextBlock x:Name="SlideNameText" Text="" FontSize="10.5" Foreground="#8FA6BC"
-                           TextTrimming="CharacterEllipsis" MaxLines="1" />
-              </StackPanel>
-              <Border Grid.Column="1" x:Name="SlideResumeButton" Width="54" Height="36" CornerRadius="10"
-                      Background="#2A3D9BEA" Cursor="Hand" PointerPressed="OnSlideResumePressed"
-                      VerticalAlignment="Center" Margin="8,0,0,0" ToolTip.Tip="从上次停下的位置开始放映">
-                <Path Data="M8,5 L19,12 L8,19 Z" Fill="#EAF3FF" Stretch="Uniform" Width="13" Height="13"
-                      HorizontalAlignment="Center" VerticalAlignment="Center" />
-              </Border>
-            </Grid>
-          </Border>
+          <!-- 四个折叠分区（滚动） -->
+          <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8">
 
-          <!-- 模块三：媒体卡片（SMTC） -->
-          <Border x:Name="MediaCard" IsVisible="False" Margin="0,0,0,10"
-                  Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1"
-                  CornerRadius="12" Padding="10,9">
-            <StackPanel Spacing="7">
-              <StackPanel Spacing="1">
-                <TextBlock x:Name="MediaTitleText" Text="未在播放" FontSize="13.5" FontWeight="SemiBold"
-                           Foreground="#EAF3FF" TextTrimming="CharacterEllipsis" MaxLines="1" />
-                <TextBlock x:Name="MediaArtistText" Text="—" FontSize="11" Foreground="#8FA6BC"
-                           TextTrimming="CharacterEllipsis" MaxLines="1" />
-              </StackPanel>
-
-              <Grid ColumnDefinitions="*,Auto,*" Margin="0,2,0,0">
-                <Border Grid.Column="0" x:Name="MediaPrevButton" HorizontalAlignment="Left"
-                        Width="62" Height="42" CornerRadius="10" Background="#14FFFFFF" Cursor="Hand"
-                        PointerPressed="OnMediaPreviousPressed" ToolTip.Tip="上一首">
-                  <Path Data="M7,6 V18 M18,6 L9,12 L18,18" Stroke="#CFE3F5" StrokeThickness="1.8"
-                        StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform"
-                        Width="17" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </Border>
-
-                <Border Grid.Column="1" x:Name="MediaPlayButton"
-                        Width="74" Height="42" CornerRadius="10" Background="#2A3D9BEA" Cursor="Hand"
-                        PointerPressed="OnMediaPlayPressed" ToolTip.Tip="播放 / 暂停">
-                  <Grid>
-                    <Path x:Name="MediaPlayIcon" Data="M8,5 L19,12 L8,19 Z" Fill="#EAF3FF"
-                          Stretch="Uniform" Width="15" Height="15"
-                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    <Path x:Name="MediaPauseIcon" Data="M8,5 V19 M16,5 V19" Stroke="#EAF3FF"
-                          StrokeThickness="2.2" StrokeLineCap="Round" IsVisible="False"
-                          Stretch="Uniform" Width="15" Height="15"
-                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <!-- 🎵 媒体与控制 -->
+              <Border x:Name="GroupMediaCard" Classes="group">
+                <StackPanel>
+                  <Grid x:Name="GroupMediaHeader" ColumnDefinitions="Auto,*,Auto" Cursor="Hand"
+                        PointerPressed="OnGroupMediaToggle">
+                    <TextBlock Text="🎵" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="媒体与控制" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="#DCE9F7" Margin="7,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" x:Name="GroupMediaChevron" Text="▾" FontSize="11"
+                               Foreground="#6E869C" VerticalAlignment="Center" />
                   </Grid>
-                </Border>
+                  <StackPanel x:Name="GroupMediaBody" Spacing="7" Margin="0,8,0,0">
+                    <Border x:Name="MediaCard" IsVisible="False"
+                            Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1"
+                            CornerRadius="11" Padding="9,8">
+                      <StackPanel Spacing="6">
+                        <StackPanel Spacing="1">
+                          <TextBlock x:Name="MediaTitleText" Text="暂未检测到媒体" FontSize="13" FontWeight="SemiBold"
+                                     Foreground="#EAF3FF" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                          <TextBlock x:Name="MediaArtistText" Text="—" FontSize="10.5" Foreground="#8FA6BC"
+                                     TextTrimming="CharacterEllipsis" MaxLines="1" />
+                        </StackPanel>
 
-                <Border Grid.Column="2" x:Name="MediaNextButton" HorizontalAlignment="Right"
-                        Width="62" Height="42" CornerRadius="10" Background="#14FFFFFF" Cursor="Hand"
-                        PointerPressed="OnMediaNextPressed" ToolTip.Tip="下一首">
-                  <Path Data="M17,6 V18 M6,6 L15,12 L6,18" Stroke="#CFE3F5" StrokeThickness="1.8"
-                        StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform"
-                        Width="17" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </Border>
-              </Grid>
-            </StackPanel>
-          </Border>
+                        <Grid ColumnDefinitions="*,Auto,*" Margin="0,1,0,0">
+                          <Border Grid.Column="0" x:Name="MediaPrevButton" HorizontalAlignment="Left"
+                                  Width="58" Height="38" CornerRadius="9" Background="#14FFFFFF" Cursor="Hand"
+                                  PointerPressed="OnMediaPreviousPressed" ToolTip.Tip="上一首">
+                            <Path Data="M7,6 V18 M18,6 L9,12 L18,18" Stroke="#CFE3F5" StrokeThickness="1.8"
+                                  StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform"
+                                  Width="16" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          </Border>
 
-          </StackPanel>
+                          <Border Grid.Column="1" x:Name="MediaPlayButton"
+                                  Width="70" Height="38" CornerRadius="9" Background="#2A3D9BEA" Cursor="Hand"
+                                  PointerPressed="OnMediaPlayPressed" ToolTip.Tip="播放 / 暂停">
+                            <Grid>
+                              <Path x:Name="MediaPlayIcon" Data="M8,5 L19,12 L8,19 Z" Fill="#EAF3FF"
+                                    Stretch="Uniform" Width="14" Height="14"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
+                              <Path x:Name="MediaPauseIcon" Data="M8,5 V19 M16,5 V19" Stroke="#EAF3FF"
+                                    StrokeThickness="2.2" StrokeLineCap="Round" IsVisible="False"
+                                    Stretch="Uniform" Width="14" Height="14"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
+                          </Border>
 
-          <!-- 套一层滚动容器：以后再加模块按钮时只会滚动，不会把内容裁掉 -->
-          <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <ItemsControl x:Name="ActionsHost" ItemsSource="{Binding Actions}" VerticalAlignment="Center">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Spacing="9" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="ui:SidebarAction">
-                <Border Classes="tile" Tag="{Binding}" PointerPressed="OnTilePressed">
-                  <Grid ColumnDefinitions="Auto,*">
-                    <Border Width="38" Height="38" CornerRadius="11" Background="{Binding IconBackground}"
-                            VerticalAlignment="Center">
-                      <Path Data="{Binding IconPath}" Stroke="{Binding Accent}" StrokeThickness="1.8"
-                            StrokeLineCap="Round" StrokeJoin="Round"
-                            Stretch="Uniform" Width="21" Height="21"
-                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          <Border Grid.Column="2" x:Name="MediaNextButton" HorizontalAlignment="Right"
+                                  Width="58" Height="38" CornerRadius="9" Background="#14FFFFFF" Cursor="Hand"
+                                  PointerPressed="OnMediaNextPressed" ToolTip.Tip="下一首">
+                            <Path Data="M17,6 V18 M6,6 L15,12 L6,18" Stroke="#CFE3F5" StrokeThickness="1.8"
+                                  StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform"
+                                  Width="16" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          </Border>
+                        </Grid>
+                      </StackPanel>
                     </Border>
-                    <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center" Spacing="2">
-                      <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" Foreground="#F0F6FC" />
-                      <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="#8AA1B8" />
-                    </StackPanel>
+
+                    <ItemsControl x:Name="MediaActionsHost" ItemsSource="{Binding MediaActions}"
+                                  ItemTemplate="{StaticResource ActionTile}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Spacing="6" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- 📊 课件与教学 -->
+              <Border x:Name="GroupTeachingCard" Classes="group">
+                <StackPanel>
+                  <Grid x:Name="GroupTeachingHeader" ColumnDefinitions="Auto,*,Auto" Cursor="Hand"
+                        PointerPressed="OnGroupTeachingToggle">
+                    <TextBlock Text="📊" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="课件与教学" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="#DCE9F7" Margin="7,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" x:Name="GroupTeachingChevron" Text="▾" FontSize="11"
+                               Foreground="#6E869C" VerticalAlignment="Center" />
                   </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+                  <StackPanel x:Name="GroupTeachingBody" Spacing="7" Margin="0,8,0,0">
+
+                    <!-- 上课联动：自动续播提示卡片 -->
+                    <Border x:Name="LessonPromptCard" IsVisible="False"
+                            Background="#1FF0B83C" BorderBrush="#55F0B83C" BorderThickness="1"
+                            CornerRadius="11" Padding="9,8">
+                      <StackPanel Spacing="6">
+                        <TextBlock x:Name="LessonPromptText" Text="检测到上次未讲完的课件"
+                                   FontSize="11.5" FontWeight="SemiBold" Foreground="#FFE9C2" TextWrapping="Wrap" />
+                        <TextBlock x:Name="LessonPromptName" Text="" FontSize="10.5" Foreground="#C9B48A"
+                                   TextTrimming="CharacterEllipsis" MaxLines="1" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <Border x:Name="LessonContinueButton" Height="30" CornerRadius="8"
+                                  Background="#2AF0B83C" Padding="12,0" Cursor="Hand"
+                                  PointerPressed="OnLessonContinuePressed">
+                            <TextBlock Text="继续放映" FontSize="11" Foreground="#FFE9C2"
+                                       VerticalAlignment="Center" />
+                          </Border>
+                          <Border x:Name="LessonDismissButton" Height="30" CornerRadius="8"
+                                  Background="#14FFFFFF" Padding="12,0" Cursor="Hand"
+                                  PointerPressed="OnLessonDismissPressed">
+                            <TextBlock Text="稍后" FontSize="11" Foreground="#B9C9D9"
+                                       VerticalAlignment="Center" />
+                          </Border>
+                        </StackPanel>
+                      </StackPanel>
+                    </Border>
+
+                    <!-- 课件续播卡片 -->
+                    <Border x:Name="SlideCard" IsVisible="False"
+                            Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1"
+                            CornerRadius="11" Padding="9,8">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel VerticalAlignment="Center" Spacing="1">
+                          <TextBlock x:Name="SlideStatusText" Text="正在检测课件…" FontSize="12" FontWeight="SemiBold"
+                                     Foreground="#EAF3FF" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                          <TextBlock x:Name="SlideNameText" Text="" FontSize="10.5" Foreground="#8FA6BC"
+                                     TextTrimming="CharacterEllipsis" MaxLines="1" />
+                        </StackPanel>
+                        <Border Grid.Column="1" x:Name="SlideResumeButton" Width="50" Height="34" CornerRadius="9"
+                                Background="#2A3D9BEA" Cursor="Hand" PointerPressed="OnSlideResumePressed"
+                                VerticalAlignment="Center" Margin="8,0,0,0" ToolTip.Tip="从上次停下的位置开始放映">
+                          <Path Data="M8,5 L19,12 L8,19 Z" Fill="#EAF3FF" Stretch="Uniform" Width="12" Height="12"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                      </Grid>
+                    </Border>
+
+                    <ItemsControl x:Name="TeachingActionsHost" ItemsSource="{Binding TeachingActions}"
+                                  ItemTemplate="{StaticResource ActionTile}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Spacing="6" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- ✏️ 课堂批注 -->
+              <Border x:Name="GroupInkCard" Classes="group">
+                <StackPanel>
+                  <Grid x:Name="GroupInkHeader" ColumnDefinitions="Auto,*,Auto" Cursor="Hand"
+                        PointerPressed="OnGroupInkToggle">
+                    <TextBlock Text="✏️" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="课堂批注" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="#DCE9F7" Margin="7,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" x:Name="GroupInkChevron" Text="▾" FontSize="11"
+                               Foreground="#6E869C" VerticalAlignment="Center" />
+                  </Grid>
+                  <StackPanel x:Name="GroupInkBody" Spacing="6" Margin="0,8,0,0">
+                    <ItemsControl x:Name="InkActionsHost" ItemsSource="{Binding InkActions}"
+                                  ItemTemplate="{StaticResource ActionTile}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Spacing="6" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- ⚙️ 系统综合 -->
+              <Border x:Name="GroupSystemCard" Classes="group">
+                <StackPanel>
+                  <Grid x:Name="GroupSystemHeader" ColumnDefinitions="Auto,*,Auto" Cursor="Hand"
+                        PointerPressed="OnGroupSystemToggle">
+                    <TextBlock Text="⚙️" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="系统综合" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="#DCE9F7" Margin="7,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" x:Name="GroupSystemChevron" Text="▾" FontSize="11"
+                               Foreground="#6E869C" VerticalAlignment="Center" />
+                  </Grid>
+                  <StackPanel x:Name="GroupSystemBody" Spacing="6" Margin="0,8,0,0">
+                    <ItemsControl x:Name="SystemActionsHost" ItemsSource="{Binding SystemActions}"
+                                  ItemTemplate="{StaticResource ActionTile}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Spacing="6" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+            </StackPanel>
           </ScrollViewer>
 
-          <TextBlock Grid.Row="4" x:Name="StatusText"
-                     Text="系统控制 · 白板 · 媒体已就绪"
-                     FontSize="10.5" Foreground="#76909F" TextWrapping="Wrap" Margin="2,6,0,0" />
+          <TextBlock Grid.Row="3" x:Name="StatusText"
+                     Text="就绪"
+                     FontSize="10" Foreground="#76909F" TextWrapping="Wrap" Margin="2,6,0,0" />
 
-          <Grid Grid.Row="5" ColumnDefinitions="Auto,*,Auto" Margin="2,8,2,0">
+          <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto" Margin="2,8,2,0">
             <Border Classes="chip" x:Name="DockChip" Cursor="Hand" PointerPressed="OnDockChipPressed"
                     ToolTip.Tip="切换停靠边（会记住）">
-              <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10.5" Foreground="#9DB4C9" />
+              <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v1.1.0" FontSize="10" Foreground="#5F7488"
+            <TextBlock Grid.Column="2" Text="v1.2.0" FontSize="10" Foreground="#5F7488"
                        VerticalAlignment="Center" />
           </Grid>
         </Grid>

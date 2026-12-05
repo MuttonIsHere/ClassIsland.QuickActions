@@ -14,11 +14,28 @@
   <Grid>
     <ui:SpotlightOverlay x:Name="Overlay" />
 
-    <!-- 退出提示（半透明，不挡高亮区） -->
-    <Border HorizontalAlignment="Right" VerticalAlignment="Bottom"
-            Margin="0,0,24,24" Padding="12,7" CornerRadius="8"
+    <!-- 常驻退出按钮：一体机没键盘，必须有可点的物理后门。
+         本窗口其余区域由 WM_NCHITTEST 返回 HTTRANSPARENT 真穿透，只有这块按钮返回 HTCLIENT 可点。 -->
+    <Border x:Name="ExitButton"
+            HorizontalAlignment="Right" VerticalAlignment="Bottom"
+            Margin="0,0,24,24" Padding="14,9" CornerRadius="10"
+            Background="#E6C0261F" BorderBrush="#80FF9B9B" BorderThickness="1"
+            Cursor="Hand" PointerPressed="OnExitPressed"
+            BoxShadow="0 6 18 0 #66000000">
+      <StackPanel Orientation="Horizontal" Spacing="7">
+        <Path Data="M5,5 L15,15 M15,5 L5,15" Stroke="#FFF0F0" StrokeThickness="2"
+              StrokeLineCap="Round" Stretch="Uniform" Width="12" Height="12"
+              VerticalAlignment="Center" />
+        <TextBlock Text="退出聚光灯" FontSize="13" FontWeight="SemiBold" Foreground="#FFF0F0"
+                   VerticalAlignment="Center" />
+      </StackPanel>
+    </Border>
+
+    <!-- 提示（不参与命中） -->
+    <Border HorizontalAlignment="Left" VerticalAlignment="Bottom"
+            Margin="24,0,0,24" Padding="12,7" CornerRadius="8"
             Background="#3F000000" IsHitTestVisible="False">
-      <TextBlock x:Name="HintText" Text="按 Esc 两次退出聚光灯"
+      <TextBlock x:Name="HintText" Text="遮罩已穿透，可直接点下面 PPT；双 Esc 或点右下角退出"
                  FontSize="12" Foreground="#D8E6F2" />
     </Border>
   </Grid>

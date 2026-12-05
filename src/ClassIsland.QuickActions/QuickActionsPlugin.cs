@@ -46,7 +46,8 @@ public sealed class QuickActionsPlugin : PluginBase
             var spotlight = new SpotlightService();
             var timer = new TimerService();
             var screenshot = new ScreenshotService(settings);
-            var sidebar = new SidebarService(settings, store, system, whiteboard, media, slides, spotlight, timer, screenshot);
+            var lessonHook = new LessonHookService();
+            var sidebar = new SidebarService(settings, store, system, whiteboard, media, slides, spotlight, timer, screenshot, lessonHook);
 
             services.AddSingleton(store);
             services.AddSingleton(settings);
@@ -57,6 +58,7 @@ public sealed class QuickActionsPlugin : PluginBase
             services.AddSingleton(spotlight);
             services.AddSingleton(timer);
             services.AddSingleton(screenshot);
+            services.AddSingleton(lessonHook);
             services.AddSingleton(sidebar);
 
             // 设置页单独兜底：注册失败不能影响侧边栏本身。
@@ -86,6 +88,7 @@ public sealed class QuickActionsPlugin : PluginBase
             if (app.MainWindow is not null)
             {
                 // 插件热重载/后加载：宿主已经跑起来了，直接建。
+                lessonHook.TryAttach();
                 sidebar.Start();
             }
             else
@@ -93,6 +96,7 @@ public sealed class QuickActionsPlugin : PluginBase
                 app.AppStarted += (_, _) =>
                 {
                     PluginLog.Info("收到 AppStarted，开始创建侧边栏");
+                    lessonHook.TryAttach();
                     sidebar.Start();
                 };
             }

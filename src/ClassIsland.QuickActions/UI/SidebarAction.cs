@@ -9,6 +9,22 @@ using Avalonia.Media;
 
 namespace ClassIsland.QuickActions.UI;
 
+/// <summary>侧边栏四个折叠分区。</summary>
+public enum ActionGroup
+{
+    /// <summary>🎵 媒体与控制（音乐、倒计时）。</summary>
+    Media = 0,
+
+    /// <summary>📊 课件与教学（续播、聚光灯、截屏）。</summary>
+    Teaching = 1,
+
+    /// <summary>✏️ 课堂批注（白板）。</summary>
+    Ink = 2,
+
+    /// <summary>⚙️ 系统综合（锁屏、清理等）。</summary>
+    System = 3,
+}
+
 public sealed class SidebarAction : INotifyPropertyChanged
 {
     private string _title = string.Empty;
@@ -20,6 +36,9 @@ public sealed class SidebarAction : INotifyPropertyChanged
 
     /// <summary>稳定标识，按下时按它分派到真实动作（mute / lock / cleanup / …）。</summary>
     public required string Id { get; init; }
+
+    /// <summary>所属分区（决定它落在哪个折叠卡片里）。</summary>
+    public ActionGroup Group { get; init; } = ActionGroup.System;
 
     public string Title
     {

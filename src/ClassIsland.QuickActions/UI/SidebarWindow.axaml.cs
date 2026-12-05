@@ -70,7 +70,14 @@ public partial class SidebarWindow : Window
     private readonly SpotlightService? _spotlight;
     private readonly TimerService? _timer;
     private readonly ScreenshotService? _screenshot;
+    private readonly LessonHookService? _lessonHook;
     private readonly DispatcherTimer? _systemStateTimer;
+
+    private bool _mediaCollapsed;
+    private bool _teachingCollapsed;
+    private bool _inkCollapsed;
+    private bool _systemCollapsed;
+    private Slides.SlideRecord? _pendingLessonRecord;
 
     private double _animationFrom;
     private double _animationTo;
@@ -93,7 +100,8 @@ public partial class SidebarWindow : Window
         Slides.SlideMonitor? slides = null,
         SpotlightService? spotlight = null,
         TimerService? timer = null,
-        ScreenshotService? screenshot = null)
+        ScreenshotService? screenshot = null,
+        LessonHookService? lessonHook = null)
     {
         _settings = settings;
         _persist = persist;
@@ -104,6 +112,7 @@ public partial class SidebarWindow : Window
         _spotlight = spotlight;
         _timer = timer;
         _screenshot = screenshot;
+        _lessonHook = lessonHook;
         _settings.Normalize();
 
         if (_slides is not null)
@@ -122,6 +131,12 @@ public partial class SidebarWindow : Window
         {
             // 白板内部退出（红叉 / 双 Esc）也会触发，按钮文字立刻变回「白板批注」。
             _whiteboard.PenModeChanged += () => Dispatcher.UIThread.Post(UpdateWhiteboardAction);
+        }
+
+        if (_lessonHook is not null)
+        {
+            // ClassIsland 上课事件（可能来自主计时器线程），编组到 UI 线程再弹续播提示。
+            _lessonHook.ClassStarted += () => Dispatcher.UIThread.Post(OnClassStarted);
         }
 
         InitializeComponent();
@@ -152,8 +167,17 @@ public partial class SidebarWindow : Window
         Screens.Changed += OnScreensChanged;
     }
 
-    /// <summary>面板里的大按钮。第一阶段是占位，第二阶段换成真实动作绑定。</summary>
+    /// <summary>全部按钮（状态查找用）。四个分区集合是它的视图，UI 只绑定后者。</summary>
     public ObservableCollection<SidebarAction> Actions { get; } = new();
+
+    /// <summary>四个分区各自的按钮集合（按分组绑定到四个折叠卡片）。</summary>
+    public ObservableCollection<SidebarAction> MediaActions { get; } = new();
+
+    public ObservableCollection<SidebarAction> TeachingActions { get; } = new();
+
+    public ObservableCollection<SidebarAction> InkActions { get; } = new();
+
+    public ObservableCollection<SidebarAction> SystemActions { get; } = new();
 
     public bool IsExpanded => _expanded;
 
@@ -241,6 +265,9 @@ public partial class SidebarWindow : Window
 
         RefreshSystemState();
         _systemStateTimer?.Start();
+
+        // 每次展开主动拉一次 SMTC 会话（事件可能早已过期，主动请求最可靠）。
+        _ = _media?.RefreshAsync();
 
         UpdateChrome();
         PluginLog.Info("面板展开");
@@ -878,6 +905,174 @@ public partial class SidebarWindow : Window
         PluginLog.Info($"手动切换停靠边 → {_settings.Edge}");
     }
 
+    // ══ 分区折叠 ═══════════════════════════════════════════════════════════
+
+    private void OnGroupMediaToggle(object? sender, PointerPressedEventArgs e)
+    {
+        e.Handled = true;
+        _mediaCollapsed = !_mediaCollapsed;
+        ApplyGroupVisibility();
+    }
+
+    private void OnGroupTeachingToggle(object? sender, PointerPressedEventArgs e)
+    {
+        e.Handled = true;
+        _teachingCollapsed = !_teachingCollapsed;
+        ApplyGroupVisibility();
+    }
+
+    private void OnGroupInkToggle(object? sender, PointerPressedEventArgs e)
+    {
+        e.Handled = true;
+        _inkCollapsed = !_inkCollapsed;
+        ApplyGroupVisibility();
+    }
+
+    private void OnGroupSystemToggle(object? sender, PointerPressedEventArgs e)
+    {
+        e.Handled = true;
+        _systemCollapsed = !_systemCollapsed;
+        ApplyGroupVisibility();
+    }
+
+    private void ApplyGroupVisibility()
+    {
+        GroupMediaBody.IsVisible = !_mediaCollapsed;
+        GroupMediaChevron.Text = _mediaCollapsed ? "▸" : "▾";
+
+        GroupTeachingBody.IsVisible = !_teachingCollapsed;
+        GroupTeachingChevron.Text = _teachingCollapsed ? "▸" : "▾";
+
+        GroupInkBody.IsVisible = !_inkCollapsed;
+        GroupInkChevron.Text = _inkCollapsed ? "▸" : "▾";
+
+        GroupSystemBody.IsVisible = !_systemCollapsed;
+        GroupSystemChevron.Text = _systemCollapsed ? "▸" : "▾";
+
+        // 没有任何内容的空分区整块隐藏，避免占地方。
+        GroupMediaCard.IsVisible = MediaActions.Count > 0 || MediaCard.IsVisible;
+        GroupTeachingCard.IsVisible = TeachingActions.Count > 0 || SlideCard.IsVisible || LessonPromptCard.IsVisible;
+        GroupInkCard.IsVisible = InkActions.Count > 0;
+        GroupSystemCard.IsVisible = SystemActions.Count > 0;
+    }
+
+    // ══ 上课联动：自动续播提示 ═════════════════════════════════════════════
+
+    private void OnClassStarted()
+    {
+        try
+        {
+            if (_slides is null || !_settings.EnableSlideResume)
+            {
+                return;
+            }
+
+            // 已经挂着提示就不重复弹（OnClass 与 CurrentTimeStateChanged 可能同时触发）。
+            if (LessonPromptCard.IsVisible)
+            {
+                return;
+            }
+
+            var subject = _lessonHook?.CurrentSubjectName ?? string.Empty;
+            var record = PickUnfinishedRecord(subject);
+            if (record is null)
+            {
+                PluginLog.Info("上课联动：没有未讲完的课件，不提示");
+                return;
+            }
+
+            _pendingLessonRecord = record;
+            LessonPromptText.Text = $"检测到上次停在第 {record.LastPage} 页，是否继续？";
+            LessonPromptName.Text = string.IsNullOrWhiteSpace(record.Name)
+                ? (string.IsNullOrWhiteSpace(record.Suite) ? "未命名课件" : record.Suite)
+                : record.Name;
+            LessonPromptCard.IsVisible = true;
+            ApplyGroupVisibility();
+            Expand(animate: true);
+            StatusText.Text = "上课了：检测到未讲完的课件";
+            PluginLog.Info($"上课联动：提示续播 {record.Name} 第 {record.LastPage}/{record.TotalPages} 页");
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("上课联动：处理上课事件失败", ex);
+        }
+    }
+
+    /// <summary>挑一条「没讲完」的记录：优先文件名含当前科目名，否则取最近更新的。</summary>
+    private Slides.SlideRecord? PickUnfinishedRecord(string subject)
+    {
+        if (_slides is null)
+        {
+            return null;
+        }
+
+        var unfinished = _slides.Records
+            .Where(r => r.TotalPages > 0 && r.LastPage > 0 && r.LastPage < r.TotalPages)
+            .ToList();
+
+        if (unfinished.Count == 0)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(subject))
+        {
+            var matched = unfinished.FirstOrDefault(r =>
+                !string.IsNullOrWhiteSpace(r.Name)
+                && r.Name.Contains(subject, StringComparison.OrdinalIgnoreCase));
+            if (matched is not null)
+            {
+                return matched;
+            }
+        }
+
+        return unfinished.OrderByDescending(r => r.UpdatedAt).FirstOrDefault();
+    }
+
+    private void OnLessonContinuePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        var record = _pendingLessonRecord;
+        LessonPromptCard.IsVisible = false;
+        _pendingLessonRecord = null;
+        ApplyGroupVisibility();
+
+        if (record is null || _slides is null)
+        {
+            return;
+        }
+
+        StatusText.Text = "正在唤起课件…";
+        _ = Task.Run(() =>
+        {
+            var message = _slides.ResumeRecord(record);
+            Dispatcher.UIThread.Post(() =>
+            {
+                StatusText.Text = message;
+                UpdateSlideCard();
+            });
+        });
+    }
+
+    private void OnLessonDismissPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        _pendingLessonRecord = null;
+        LessonPromptCard.IsVisible = false;
+        ApplyGroupVisibility();
+        StatusText.Text = "已忽略本次续播提示";
+    }
+
     /// <summary>鼠标左键、触摸、笔笔尖都算"主键按下"（一体机上 PointerType 是 Touch）。</summary>
     private static bool IsPrimaryPress(PointerPressedEventArgs e)
     {
@@ -901,6 +1096,9 @@ public partial class SidebarWindow : Window
         // 模块一：系统控制（设置里可以整体关掉，只留别的模块）
         if (_settings.EnableSystemControl)
         {
+        // 静音默认不显示：部分驱动解除静音会把音量拉满，炸耳朵。仅在设置里手动开启实验性开关后才出现。
+        if (_settings.EnableMuteButton)
+        {
         Actions.Add(new SidebarAction
         {
             Id = "mute",
@@ -910,6 +1108,7 @@ public partial class SidebarWindow : Window
             Accent = Brush.Parse("#6FB3FF"),
             IconBackground = Brush.Parse("#1F4C8FE0"),
         });
+        }
         Actions.Add(new SidebarAction
         {
             Id = "lock",
@@ -986,11 +1185,45 @@ public partial class SidebarWindow : Window
             });
         }
 
+        // 按 Id 把按钮分派到四个折叠分区（UI 绑定这四个集合）。
+        MediaActions.Clear();
+        TeachingActions.Clear();
+        InkActions.Clear();
+        SystemActions.Clear();
+        foreach (var action in Actions)
+        {
+            switch (GroupOf(action.Id))
+            {
+                case ActionGroup.Media:
+                    MediaActions.Add(action);
+                    break;
+                case ActionGroup.Teaching:
+                    TeachingActions.Add(action);
+                    break;
+                case ActionGroup.Ink:
+                    InkActions.Add(action);
+                    break;
+                default:
+                    SystemActions.Add(action);
+                    break;
+            }
+        }
+
         // 按钮建好后立刻把真实状态刷上去（静音图标/文案不靠默认值）
         RefreshSystemState();
         UpdateMediaCard();
         UpdateSlideCard();
+        ApplyGroupVisibility();
     }
+
+    /// <summary>按按钮 Id 判定它属于哪个折叠分区。</summary>
+    private static ActionGroup GroupOf(string id) => id switch
+    {
+        "timer" => ActionGroup.Media,
+        "spotlight" or "screenshot" => ActionGroup.Teaching,
+        "whiteboard" => ActionGroup.Ink,
+        _ => ActionGroup.System,
+    };
 
     // ── 模块四：课件续页 ──────────────────────────────────────────────────
 
@@ -1082,7 +1315,7 @@ public partial class SidebarWindow : Window
             return;
         }
 
-        var muted = _system?.IsMuted == true;
+        var muted = _settings.EnableMuteButton && _system?.IsMuted == true;
         var mediaOn = _settings.EnableMedia && _media is not null;
 
         if (muted)
@@ -1188,7 +1421,7 @@ public partial class SidebarWindow : Window
         var hasTitle = !string.IsNullOrWhiteSpace(_media.Title);
         MediaTitleText.Text = hasTitle
             ? _media.Title
-            : _media.HasSession ? "未知曲目" : "未在播放";
+            : _media.HasSession ? "未知曲目" : "暂未检测到媒体";
 
         MediaArtistText.Text = string.IsNullOrWhiteSpace(_media.Artist)
             ? _media.StatusText

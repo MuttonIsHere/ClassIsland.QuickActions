@@ -401,6 +401,33 @@ internal sealed class HarnessApp : Application
         HarnessLog.Write($"D1 橡皮擦拖动后对象数={window.Canvas.ItemCount}（期望 2，擦掉第一笔）");
         window.SetTool(ClassIsland.QuickActions.UI.InkTool.Pen);
 
+        // ── 测试 E：画笔互斥状态机（点橡皮 → 点荧光笔，必须能切回画笔）──
+        var eraserAnchor = window.GetToolbarAnchorPoint("eraser");
+        var hlAnchor = window.GetToolbarAnchorPoint("highlighter");
+        if (eraserAnchor is { } ep && hlAnchor is { } hp)
+        {
+            var es = ToScreenPixels(window, ep);
+            var hs = ToScreenPixels(window, hp);
+            await System.Threading.Tasks.Task.Run(() =>
+            {
+                ClassIsland.QuickActions.Platform.SyntheticKeys.SendClick(es.X, es.Y);
+                System.Threading.Thread.Sleep(140);
+                ClassIsland.QuickActions.Platform.SyntheticKeys.SendClick(hs.X, hs.Y);
+            });
+            await System.Threading.Tasks.Task.Delay(320);
+            var toolAfter = window.Canvas.Tool;
+            var styleAfter = window.Canvas.Style;
+            var okE = toolAfter == ClassIsland.QuickActions.UI.InkTool.Pen
+                      && styleAfter == ClassIsland.QuickActions.UI.InkStyle.Highlighter;
+            HarnessLog.Write($"E1 点橡皮再点荧光笔：tool={toolAfter}（期望 Pen） style={styleAfter}（期望 Highlighter） 通过={okE}");
+            window.SetTool(ClassIsland.QuickActions.UI.InkTool.Pen);
+            window.SetStyle(ClassIsland.QuickActions.UI.InkStyle.Normal);
+        }
+        else
+        {
+            HarnessLog.Write("!! 拿不到橡皮/荧光笔按钮坐标，互斥测试跳过");
+        }
+
         // ── 测试 B：荧光笔 / 粉笔 / 撤销重做 ──
         window.SetStyle(ClassIsland.QuickActions.UI.InkStyle.Highlighter);
         await System.Threading.Tasks.Task.Run(() =>
@@ -408,6 +435,8 @@ internal sealed class HarnessApp : Application
         await System.Threading.Tasks.Task.Delay(200);
 
         window.SetStyle(ClassIsland.QuickActions.UI.InkStyle.Chalk);
+        var chalkColor = window.Canvas.EffectiveColor;
+        HarnessLog.Write($"B0 粉笔颜色={chalkColor}（期望近白 A=235，白底可见）");
         await System.Threading.Tasks.Task.Run(() =>
             ClassIsland.QuickActions.Platform.SyntheticKeys.SendDrag(300, 1060, 1100, 1090, 20, 10));
         await System.Threading.Tasks.Task.Delay(300);
@@ -721,6 +750,9 @@ internal sealed class HarnessApp : Application
         var demoSlides = new ClassIsland.QuickActions.Slides.SlideMonitor(
             new ClassIsland.QuickActions.Slides.SlideLedger(demoLedgerFolder));
         demoSlides.Start();
+
+        // 截图/自检期间关掉「点外面自动收起」：用户一碰鼠标面板就被收起，就拍不到展开态了。
+        settings.CollapseOnOutsideClick = false;
 
         var sidebar = new SidebarWindow(settings, () => HarnessLog.Write("persist requested by window"), system, null, null, demoSlides);
 

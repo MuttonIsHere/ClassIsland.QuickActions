@@ -43,13 +43,12 @@ public sealed class MediaSessionService : IDisposable
 
     public bool IsPlaying { get; private set; }
 
-    public string StatusText => !IsAvailable
-        ? "媒体接口不可用"
-        : !HasSession
-            ? "未在播放"
-            : IsPlaying
-                ? "正在播放"
-                : "已暂停";
+    /// <summary>界面文案：读不到会话时一律「暂未检测到媒体」，不报错、不吓人。</summary>
+    public string StatusText => !IsAvailable || !HasSession
+        ? "暂未检测到媒体"
+        : IsPlaying
+            ? "正在播放"
+            : "已暂停";
 
     /// <summary>初始化会话管理器（只做一次）。失败不抛，只把 IsAvailable 置 false。</summary>
     public async Task InitializeAsync()
@@ -75,6 +74,61 @@ public sealed class MediaSessionService : IDisposable
             IsAvailable = false;
             _initialized = false;
             PluginLog.Error("媒体控制：初始化 SMTC 失败（模块保持不可用）", ex);
+        }
+    }
+
+    /// <summary>
+    /// 主动刷新：重新向系统请求一次 SessionManager 并附着当前会话。
+    /// 每次展开侧边栏时调用 —— SMTC 会话经常会「过期」（播放器重启 / 切歌 / 权限没给到），
+    /// 光靠事件订阅可能一直等不到第一次事件，主动拉一次最可靠。
+    /// 全程异常捕获：失败只降级成「暂未检测到媒体」，绝不把异常冒到界面。
+    /// </summary>
+    public async Task RefreshAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            if (manager is null)
+            {
+                IsAvailable = false;
+                PluginLog.Warn("媒体控制：刷新时系统未返回会话管理器");
+                RaiseStateChanged();
+                return;
+            }
+
+            if (_manager is not null)
+            {
+                try
+                {
+                    _manager.CurrentSessionChanged -= OnCurrentSessionChanged;
+                }
+                catch
+                {
+                    // 旧管理器可能已失效，退订失败无所谓。
+                }
+            }
+
+            _manager = manager;
+            manager.CurrentSessionChanged += OnCurrentSessionChanged;
+            IsAvailable = true;
+            _initialized = true;
+            Attach(manager.GetCurrentSession());
+            PluginLog.Info("媒体控制：展开侧边栏时主动刷新会话完成");
+        }
+        catch (Exception ex)
+        {
+            // 不把 IsAvailable 永久钉死 —— 下次展开还会再试。
+            HasSession = false;
+            Title = string.Empty;
+            Artist = string.Empty;
+            IsPlaying = false;
+            PluginLog.Warn("媒体控制：主动刷新失败（保持「暂未检测到媒体」）：" + ex.Message);
+            RaiseStateChanged();
         }
     }
 

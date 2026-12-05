@@ -36,6 +36,7 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     private readonly SidebarService? _sidebar;
 
     private CheckBox? _moduleSystemCheck;
+    private CheckBox? _moduleMuteCheck;
     private CheckBox? _moduleWhiteboardCheck;
     private CheckBox? _moduleMediaCheck;
     private CheckBox? _moduleSlideCheck;
@@ -148,10 +149,17 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         root.Children.Add(Label("启用的模块"));
         _moduleSystemCheck = new CheckBox
         {
-            Content = "系统控制：一键静音 / 防呆锁屏 / 清理内存",
+            Content = "系统控制：防呆锁屏 / 清理内存",
             Margin = new Thickness(0, 2, 0, 2),
         };
         root.Children.Add(_moduleSystemCheck);
+
+        _moduleMuteCheck = new CheckBox
+        {
+            Content = "实验性：显示「一键静音」按钮（部分驱动解除静音会把音量拉满，慎用）",
+            Margin = new Thickness(22, 0, 0, 2),
+        };
+        root.Children.Add(_moduleMuteCheck);
 
         _moduleWhiteboardCheck = new CheckBox
         {
@@ -390,6 +398,7 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     private void ReadControlsInto(QuickActionsSettings settings)
     {
         settings.EnableSystemControl = _moduleSystemCheck?.IsChecked ?? settings.EnableSystemControl;
+        settings.EnableMuteButton = _moduleMuteCheck?.IsChecked ?? settings.EnableMuteButton;
         settings.EnableWhiteboard = _moduleWhiteboardCheck?.IsChecked ?? settings.EnableWhiteboard;
         settings.EnableMedia = _moduleMediaCheck?.IsChecked ?? settings.EnableMedia;
         settings.EnableSlideResume = _moduleSlideCheck?.IsChecked ?? settings.EnableSlideResume;
@@ -423,6 +432,7 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     private void WriteSettingsToControls()
     {
         if (_moduleSystemCheck is not null) _moduleSystemCheck.IsChecked = _settings.EnableSystemControl;
+        if (_moduleMuteCheck is not null) _moduleMuteCheck.IsChecked = _settings.EnableMuteButton;
         if (_moduleWhiteboardCheck is not null) _moduleWhiteboardCheck.IsChecked = _settings.EnableWhiteboard;
         if (_moduleMediaCheck is not null) _moduleMediaCheck.IsChecked = _settings.EnableMedia;
         if (_moduleSlideCheck is not null) _moduleSlideCheck.IsChecked = _settings.EnableSlideResume;
