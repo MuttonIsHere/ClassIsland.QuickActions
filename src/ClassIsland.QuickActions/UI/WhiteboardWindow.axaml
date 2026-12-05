@@ -178,25 +178,25 @@
       <TextBlock x:Name="ModeBannerText" Text="" FontSize="12" Foreground="#CFE3F5" />
     </Border>
 
-    <!-- 自定义颜色 -->
-    <Popup x:Name="PalettePopup" IsLightDismissEnabled="True" Placement="Bottom">
-      <Border Background="#F5121D2A" CornerRadius="14" BorderBrush="#26FFFFFF" BorderThickness="1"
-              Padding="12" BoxShadow="0 10 26 0 #66000000">
-        <StackPanel Spacing="8">
-          <TextBlock Text="自定义颜色" FontSize="12" Foreground="#8FA6BC" />
-          <WrapPanel x:Name="PaletteHost" Width="196" ItemWidth="46" ItemHeight="34" />
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <TextBox x:Name="HexBox" Width="118" Height="30" FontSize="12"
-                     Watermark="#RRGGBB" Background="#14FFFFFF" BorderThickness="1"
-                     BorderBrush="#26FFFFFF" Foreground="#EAF3FF" />
-            <Border Background="#1F4C8FE0" BorderBrush="#553D9BEA" BorderThickness="1"
-                    CornerRadius="8" Padding="12,5" Cursor="Hand" PointerPressed="OnApplyHexPressed">
-              <TextBlock Text="应用" FontSize="12" Foreground="#BBD9FF" />
-            </Border>
-          </StackPanel>
+    <!-- 自定义颜色（内联面板，不再是独立 Popup 窗口，避免被全屏 Topmost 主窗压住点不到） -->
+    <Border x:Name="PalettePanel" IsVisible="False"
+            HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,118,0,0"
+            Background="#F5121D2A" CornerRadius="14" BorderBrush="#26FFFFFF" BorderThickness="1"
+            Padding="12" BoxShadow="0 10 26 0 #66000000" ZIndex="10">
+      <StackPanel Spacing="8">
+        <TextBlock Text="自定义颜色" FontSize="12" Foreground="#8FA6BC" />
+        <WrapPanel x:Name="PaletteHost" Width="196" ItemWidth="46" ItemHeight="34" />
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <TextBox x:Name="HexBox" Width="118" Height="30" FontSize="12"
+                   Watermark="#RRGGBB" Background="#14FFFFFF" BorderThickness="1"
+                   BorderBrush="#26FFFFFF" Foreground="#EAF3FF" />
+          <Border Background="#1F4C8FE0" BorderBrush="#553D9BEA" BorderThickness="1"
+                  CornerRadius="8" Padding="12,5" Cursor="Hand" PointerPressed="OnApplyHexPressed">
+            <TextBlock Text="应用" FontSize="12" Foreground="#BBD9FF" />
+          </Border>
         </StackPanel>
-      </Border>
-    </Popup>
+      </StackPanel>
+    </Border>
   </Grid>
 
   <Window.Styles>

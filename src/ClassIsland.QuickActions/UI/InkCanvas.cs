@@ -338,6 +338,25 @@ public sealed class InkCanvas : Control
         InvalidateVisual();
     }
 
+    /// <summary>
+    /// 彻底清空：所有笔迹、正在记录的轨迹、几何预览、撤销/重做历史全部重置。
+    /// 退出画笔模式时调用，防止「幽灵画布」残影。颜色与线宽是用户偏好，保留不重置。
+    /// </summary>
+    public void Reset()
+    {
+        _items.Clear();
+        _undo.Clear();
+        _redo.Clear();
+        _live = null;
+        _preview = null;
+        _cursorVisible = false;
+        _tool = InkTool.Pen;
+        _style = InkStyle.Normal;
+        StrokesChanged?.Invoke();
+        HistoryChanged?.Invoke();
+        InvalidateVisual();
+    }
+
     // ── 撤销 / 重做 ───────────────────────────────────────────────────────
 
     private void PushAction(Action undo, Action redo)
@@ -393,6 +412,10 @@ public sealed class InkCanvas : Control
 
     public override void Render(DrawingContext context)
     {
+        // 铺一块透明背景，让整个画布参与命中测试（Avalonia 对无背景、无渲染内容的
+        // 控件透明区域不命中，落笔/拖拽的指针事件会进不来）。官方推荐做法。
+        context.FillRectangle(Brushes.Transparent, new Rect(0, 0, Bounds.Width, Bounds.Height));
+
         for (var i = 0; i < _items.Count; i++)
         {
             _items[i].Draw(context);

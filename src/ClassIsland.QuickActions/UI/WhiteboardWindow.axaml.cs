@@ -69,13 +69,16 @@ public partial class WhiteboardWindow : Window
         _chips["#FFD60A"] = ChipYellow;
 
         BuildPalette();
-        PalettePopup.PlacementTarget = ChipCustom;
 
-        // 关键：强制接管（含已被标记 Handled 的事件），一体机触摸屏上必须这么写。
-        AddHandler(PointerPressedEvent, OnSurfacePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(PointerMovedEvent, OnSurfacePointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(PointerReleasedEvent, OnSurfacePointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(PointerCaptureLostEvent, OnSurfaceCaptureLost, RoutingStrategies.Tunnel, handledEventsToo: true);
+        // 关键修复：把指针接管从「整个窗口」收窄到「画布控件自身」。
+        // 之前挂在 Window 上，Tunnel 阶段会先于工具栏按钮处理事件，一旦
+        // IsInsideToolbar 误判，就会把调色板点击当成落笔吞掉（颜色调不了）。
+        // 现在挂在 Surface 上，工具栏/调色板是它的兄弟节点，点击根本不会
+        // 进入画布的事件链，从根上杜绝事件吞噬。handledEventsToo 保留给触摸屏。
+        Surface.AddHandler(PointerPressedEvent, OnSurfacePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        Surface.AddHandler(PointerMovedEvent, OnSurfacePointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        Surface.AddHandler(PointerReleasedEvent, OnSurfacePointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        Surface.AddHandler(PointerCaptureLostEvent, OnSurfaceCaptureLost, RoutingStrategies.Tunnel, handledEventsToo: true);
 
         _keyHook.ShouldSwallow = OnKeyStroke;
 
@@ -107,6 +110,12 @@ public partial class WhiteboardWindow : Window
             "collapse" => CollapseButton,
             "chalk" => StyleChalk,
             "highlighter" => StyleHighlighter,
+            "color-red" => ChipRed,
+            "color-blue" => ChipBlue,
+            "color-green" => ChipGreen,
+            "color-yellow" => ChipYellow,
+            "color-black" => ChipBlack,
+            "color-custom" => ChipCustom,
             _ => null,
         };
 
@@ -118,23 +127,17 @@ public partial class WhiteboardWindow : Window
         return control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), this);
     }
 
-    /// <summary>自检用：把画笔模式下的窗口样式读出来（确认穿透标志已恢复）。</summary>
-    public bool IsClickThroughNow()
-    {
-        var handle = TryGetPlatformHandle();
-        if (handle is null)
-        {
-            return false;
-        }
-
-        var style = NativeMethods.GetExtendedStyle(handle.Handle);
-        return (style & NativeMethods.WS_EX_TRANSPARENT) != 0;
-    }
+    /// <summary>自检用：画布窗口当前是否隐藏（非画笔模式下必须为 True，杜绝幽灵画布）。</summary>
+    public bool IsCanvasHidden() => !IsVisible;
 
     protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
-        SetDrawingMode(false);
+        ApplyNoActivateStyle();
+        // 关键：这里绝不动 _drawingMode。SetDrawingMode(true) 先设 _drawingMode=true 再 Show()，
+        // 而 Show() 会同步触发 OnOpened —— 若在这里重置 _drawingMode=false，就会把 true 覆盖掉，
+        // 导致工具栏不显示、指针/键盘事件全被 `!_drawingMode` 挡掉（自检全红的根因）。
+        // _drawingMode 的唯一主人是 SetDrawingMode；隐藏交给 SetDrawingMode(false) 的 finally + 秒级守卫。
     }
 
     protected override void OnClosed(EventArgs e)
@@ -143,14 +146,15 @@ public partial class WhiteboardWindow : Window
         base.OnClosed(e);
     }
 
-    /// <summary>切换「画布是否接管输入」。</summary>
+    /// <summary>切换「画笔模式」。</summary>
     public void SetDrawingMode(bool drawing)
     {
         _drawingMode = drawing;
 
-        // 只在画笔模式挂键盘观察钩子：只吞 Esc / Ctrl+Z / Ctrl+Y，其余全部放行。
         if (drawing)
         {
+            // 画笔模式：先显示窗口，再挂键盘观察钩子（只吞 Esc / Ctrl+Z / Ctrl+Y，其余放行）。
+            Show();
             if (!_keyHook.IsInstalled)
             {
                 _keyHook.Install();
@@ -158,15 +162,26 @@ public partial class WhiteboardWindow : Window
         }
         else
         {
-            _keyHook.Uninstall();
-            _strokeActive = false;
-            Surface.SetTool(InkTool.Pen);
+            // 退出画笔：try-finally 保证无论中间是否抛异常，最终都强制隐藏画布并清空笔画，
+            // 彻底消除「幽灵画布」。绝不依赖 WS_EX_TRANSPARENT —— 它只影响绘制顺序，拦不住鼠标。
+            try
+            {
+                _keyHook.Uninstall();
+                _strokeActive = false;
+                _pointerCaptured = false;
+                _style = InkStyle.Normal;      // 同步笔型，避免粉笔/荧光笔状态残留
+                Surface.SetTool(InkTool.Pen);
+                Surface.Reset();
+            }
+            finally
+            {
+                Hide();
+            }
         }
 
-        ApplyWindowStyle(clickThrough: !drawing);
         ApplyVisualState();
 
-        PluginLog.Info($"白板：{(drawing ? "接管输入（画笔模式）" : "穿透输入（批注只读）")}");
+        PluginLog.Info($"白板：{(drawing ? "接管输入（画笔模式）" : "隐藏画布（画笔已退出，笔画已清空）")}");
     }
 
     public void SetTool(InkTool tool)
@@ -199,35 +214,29 @@ public partial class WhiteboardWindow : Window
 
     // ── 窗口样式 ──────────────────────────────────────────────────────────
 
-    private void ApplyWindowStyle(bool clickThrough)
+    /// <summary>
+    /// 只做「永不激活 + 不进 Alt+Tab」。不做穿透 —— 穿透的可靠手段是 Hide()，
+    /// 因为 WS_EX_TRANSPARENT 只影响绘制顺序、拦不住鼠标，是「幽灵画布」的元凶。
+    /// </summary>
+    private void ApplyNoActivateStyle()
     {
         try
         {
             var handle = TryGetPlatformHandle();
             if (handle is null)
             {
-                PluginLog.Warn("白板：拿不到 HWND，穿透切换失败");
+                PluginLog.Warn("白板：拿不到 HWND，NOACTIVATE 未应用");
                 return;
             }
 
             var hwnd = handle.Handle;
             var style = NativeMethods.GetExtendedStyle(hwnd);
             style |= NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TOOLWINDOW;
-
-            if (clickThrough)
-            {
-                style |= NativeMethods.WS_EX_TRANSPARENT;
-            }
-            else
-            {
-                style &= ~NativeMethods.WS_EX_TRANSPARENT;
-            }
-
             NativeMethods.SetExtendedStyle(hwnd, style);
         }
         catch (Exception ex)
         {
-            PluginLog.Error("白板：切换穿透样式失败", ex);
+            PluginLog.Error("白板：应用 NOACTIVATE 失败", ex);
         }
     }
 
@@ -520,7 +529,8 @@ public partial class WhiteboardWindow : Window
         Control? node = source;
         while (node is not null)
         {
-            if (ReferenceEquals(node, Toolbar) || ReferenceEquals(node, ToolbarMini) || ReferenceEquals(node, CornerExit))
+            if (ReferenceEquals(node, Toolbar) || ReferenceEquals(node, ToolbarMini)
+                || ReferenceEquals(node, CornerExit) || ReferenceEquals(node, PalettePanel))
             {
                 return true;
             }
@@ -564,7 +574,7 @@ public partial class WhiteboardWindow : Window
     private void OnCustomColorPressed(object? sender, PointerPressedEventArgs e)
     {
         e.Handled = true;
-        PalettePopup.IsOpen = true;
+        PalettePanel.IsVisible = !PalettePanel.IsVisible;
     }
 
     private void OnApplyHexPressed(object? sender, PointerPressedEventArgs e)
@@ -579,7 +589,7 @@ public partial class WhiteboardWindow : Window
         if (Color.TryParse(text, out var color))
         {
             SetColor(color);
-            PalettePopup.IsOpen = false;
+            PalettePanel.IsVisible = false;
             return;
         }
 
@@ -611,7 +621,7 @@ public partial class WhiteboardWindow : Window
                     SetColor(color);
                 }
 
-                PalettePopup.IsOpen = false;
+                PalettePanel.IsVisible = false;
             };
 
             PaletteHost.Children.Add(swatch);

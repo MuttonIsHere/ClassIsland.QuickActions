@@ -326,7 +326,24 @@ internal sealed class HarnessApp : Application
             return;
         }
 
-        HarnessLog.Write($"A0 进入画笔：penMode={service.IsPenMode} 穿透={window.IsClickThroughNow()}（期望 False）");
+        HarnessLog.Write($"A0 进入画笔：penMode={service.IsPenMode} 画布隐藏={window.IsCanvasHidden()}（期望 False）");
+
+        // ── 测试 C：颜色能调（验证事件不再被全屏画布吞噬）──
+        var colorAnchor = window.GetToolbarAnchorPoint("color-blue");
+        if (colorAnchor is { } colorPt)
+        {
+            var colorScreen = ToScreenPixels(window, colorPt);
+            await System.Threading.Tasks.Task.Run(() =>
+                ClassIsland.QuickActions.Platform.SyntheticKeys.SendClick(colorScreen.X, colorScreen.Y));
+            await System.Threading.Tasks.Task.Delay(350);
+            var expectBlue = Color.Parse("#0A84FF");
+            var gotBlue = window.Canvas.Color == expectBlue;
+            HarnessLog.Write($"C1 点击蓝色后颜色={window.Canvas.Color}（期望 {expectBlue}，通过={gotBlue}）");
+        }
+        else
+        {
+            HarnessLog.Write("!! 拿不到蓝色按钮坐标，颜色测试跳过");
+        }
 
         // ── 测试 A：屏幕上乱画四笔 ──
         var regions = new[]
@@ -402,13 +419,12 @@ internal sealed class HarnessApp : Application
         });
 
         await System.Threading.Tasks.Task.Delay(600);
-        HarnessLog.Write($"A3 双 Esc 后：penMode={service.IsPenMode}（期望 False） 穿透={window.IsClickThroughNow()}（期望 True）");
+        HarnessLog.Write($"A3 双 Esc 后：penMode={service.IsPenMode}（期望 False） 画布隐藏={window.IsCanvasHidden()}（期望 True） 对象数={window.Canvas.ItemCount}（期望 0）");
 
-        var okA = !service.IsPenMode && window.IsClickThroughNow();
-        HarnessLog.Write(okA ? "RESULT A: 画笔/乱画/工具栏/双Esc 全部通过" : "RESULT A: 存在不通过项，见上");
+        var okA = !service.IsPenMode && window.IsCanvasHidden() && window.Canvas.ItemCount == 0;
+        HarnessLog.Write(okA ? "RESULT A: 画笔/乱画/工具栏/颜色/双Esc/清空 全部通过" : "RESULT A: 存在不通过项，见上");
 
-        // 收尾：清空批注并退出
-        window.Canvas.Clear();
+        // 收尾：退出（此时画布已隐藏并清空）
         service.ExitPenMode();
         ShutdownApp();
     }

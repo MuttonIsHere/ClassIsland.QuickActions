@@ -8,6 +8,7 @@
 
 using System;
 using Avalonia.Media;
+using Avalonia.Threading;
 using ClassIsland.QuickActions.Logging;
 using ClassIsland.QuickActions.Settings;
 using ClassIsland.QuickActions.UI;
@@ -18,6 +19,7 @@ public sealed class WhiteboardService : IDisposable
 {
     private readonly QuickActionsSettings _settings;
     private readonly Action? _persist;
+    private readonly DispatcherTimer _guardTimer;
 
     private WhiteboardWindow? _canvas;
 
@@ -25,6 +27,28 @@ public sealed class WhiteboardService : IDisposable
     {
         _settings = settings;
         _persist = persist;
+
+        // 兜底守卫：每秒检查一次，只要不处于画笔模式、画布却还可见，就强制隐藏。
+        // 这是「幽灵画布」的最后一道保险，即便状态判断在任何地方出了岔子也能兜住。
+        _guardTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _guardTimer.Tick += (_, _) => GuardTick();
+        _guardTimer.Start();
+    }
+
+    private void GuardTick()
+    {
+        try
+        {
+            if (!IsPenMode && _canvas is { } window && window.IsVisible)
+            {
+                PluginLog.Warn("白板：守卫发现非画笔模式下画布仍可见，强制隐藏");
+                window.Hide();
+            }
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("白板：守卫检查异常", ex);
+        }
     }
 
     public bool IsPenMode { get; private set; }
@@ -61,9 +85,8 @@ public sealed class WhiteboardService : IDisposable
                 _canvas = window;
             }
 
-            _canvas.Show();
             ApplyInitialInkStyle(_canvas);
-            _canvas.SetDrawingMode(true);
+            _canvas.SetDrawingMode(true);   // 内部会 Show()
 
             IsPenMode = true;
             PluginLog.Info($"白板：进入画笔模式（画布上 {ItemCount} 个对象）");
@@ -79,15 +102,27 @@ public sealed class WhiteboardService : IDisposable
     {
         try
         {
-            // 画布不关，只切回穿透：批注继续留在屏幕上。
-            _canvas?.SetDrawingMode(false);
-            IsPenMode = false;
             SyncSettings(_canvas);
-            PluginLog.Info($"白板：退出画笔模式（保留 {ItemCount} 个批注对象）");
         }
         catch (Exception ex)
         {
-            PluginLog.Error("退出画笔模式失败", ex);
+            PluginLog.Error("退出画笔：保存设置失败", ex);
+        }
+        finally
+        {
+            // finally 兜底：无论保存是否成功，都强制隐藏画布 + 清空笔画，杜绝幽灵画布。
+            IsPenMode = false;
+            try
+            {
+                _canvas?.SetDrawingMode(false);   // 内部 try-finally：清空笔画 + Hide()
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Error("退出画笔模式失败", ex);
+                _canvas?.Hide();                  // 再兜一层：直接隐藏
+            }
+
+            PluginLog.Info("白板：退出画笔模式（画布已隐藏并清空）");
         }
     }
 
@@ -116,6 +151,8 @@ public sealed class WhiteboardService : IDisposable
 
     public void Dispose()
     {
+        _guardTimer.Stop();
+
         try
         {
             _canvas?.Close();
