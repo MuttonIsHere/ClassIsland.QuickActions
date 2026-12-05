@@ -544,12 +544,19 @@ public sealed class MediaSessionService : IDisposable
         }
     }
 
-    /// <summary>尝试激活 MediaIsland 的歌词窗口（有的话）。</summary>
+    /// <summary>
+    /// 尝试激活歌词窗口。
+    /// 「实时歌词」是 ClassIsland 主窗口里的组件，通常没有独立窗口标题，
+    /// 所以：先找标题含「实时歌词 / 歌词 / MediaIsland」的窗口，
+    /// 找不到就退回 **ClassIsland 主窗口**（组件就在它里面）。
+    /// </summary>
     public static string TryActivateLyrics()
     {
         try
         {
-            IntPtr found = IntPtr.Zero;
+            IntPtr lyricsWindow = IntPtr.Zero;
+            IntPtr classIslandWindow = IntPtr.Zero;
+
             NativeMethods.EnumWindows((hWnd, _) =>
             {
                 if (!NativeMethods.IsWindowVisible(hWnd))
@@ -558,23 +565,38 @@ public sealed class MediaSessionService : IDisposable
                 }
 
                 var title = NativeMethods.GetWindowTitle(hWnd);
-                if (title.Contains("MediaIsland", StringComparison.OrdinalIgnoreCase)
-                    || title.Contains("歌词", StringComparison.Ordinal))
+                if (string.IsNullOrWhiteSpace(title))
                 {
-                    found = hWnd;
+                    return true;
+                }
+
+                if (title.Contains("实时歌词", StringComparison.Ordinal)
+                    || title.Contains("歌词", StringComparison.Ordinal)
+                    || title.Contains("MediaIsland", StringComparison.OrdinalIgnoreCase))
+                {
+                    lyricsWindow = hWnd;
                     return false;
+                }
+
+                if (classIslandWindow == IntPtr.Zero
+                    && title.Contains("ClassIsland", StringComparison.OrdinalIgnoreCase))
+                {
+                    classIslandWindow = hWnd;
                 }
 
                 return true;
             }, IntPtr.Zero);
 
-            if (found != IntPtr.Zero)
+            var target = lyricsWindow != IntPtr.Zero ? lyricsWindow : classIslandWindow;
+            if (target != IntPtr.Zero)
             {
-                NativeMethods.SetForegroundWindow(found);
-                return "已把歌词窗口置顶";
+                NativeMethods.SetForegroundWindow(target);
+                return lyricsWindow != IntPtr.Zero
+                    ? "已把歌词窗口置顶"
+                    : "已把 ClassIsland 置顶（实时歌词组件在主窗口内）";
             }
 
-            return "请先在 ClassIsland 中添加歌词组件";
+            return "未找到歌词窗口，请确认 ClassIsland 已显示「实时歌词」组件";
         }
         catch (Exception ex)
         {

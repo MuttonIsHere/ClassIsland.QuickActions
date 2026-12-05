@@ -7,7 +7,7 @@ description: 教室大屏全能控制中枢。侧边栏四分区：媒体与控�
 # 与 csproj 的 AssemblyName 一致
 entranceAssembly: ClassIsland.QuickActions.dll
 apiVersion: 2.1.0.0
-version: 1.2.1.0
+version: 1.2.2.0
 author: MuttonIsHere
 repoOwner: MuttonIsHere
 repoName: ClassIsland.QuickActions

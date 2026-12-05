@@ -257,8 +257,8 @@
                           </Grid>
                         </StackPanel>
 
-                        <!-- 控制行：上一首/播放/下一首 | 循环（音量交给系统键盘，不占空间） -->
-                        <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto">
+                        <!-- 控制行：上一首 / 播放 / 下一首（循环、音量都交给系统） -->
+                        <Grid ColumnDefinitions="Auto,Auto,Auto">
                           <Border x:Name="MediaPrevButton" Width="44" Height="34" CornerRadius="9"
                                   Background="#14FFFFFF" Cursor="Hand" Margin="0,0,4,0"
                                   PointerPressed="OnMediaPreviousPressed" ToolTip.Tip="上一首">
@@ -287,19 +287,6 @@
                                   Width="15" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
                           </Border>
 
-                          <Border Grid.Column="4" x:Name="MediaRepeatButton" Width="32" Height="34" CornerRadius="9"
-                                  Background="#14FFFFFF" Cursor="Hand"
-                                  PointerPressed="OnMediaRepeatPressed" ToolTip.Tip="循环模式">
-                            <Grid>
-                              <Path x:Name="RepeatIcon"
-                                    Data="M6,8 H16 A3,3 0 0 1 16,14 M18,16 H8 A3,3 0 0 1 8,10"
-                                    Stroke="#9FB4C9" StrokeThickness="1.5" StrokeLineCap="Round" Stretch="Uniform"
-                                    Width="16" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                              <TextBlock x:Name="RepeatOneMark" Text="1" FontSize="8" Foreground="#FFD66B"
-                                         HorizontalAlignment="Center" VerticalAlignment="Center"
-                                         Margin="0,0,0,1" IsVisible="False" />
-                            </Grid>
-                          </Border>
                         </Grid>
 
                         <!-- 无播放：启动音乐软件 -->
@@ -463,7 +450,7 @@
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v1.2.1" FontSize="10" Foreground="#5F7488"
+            <TextBlock Grid.Column="2" Text="v1.2.2" FontSize="10" Foreground="#5F7488"
                        VerticalAlignment="Center" />
           </Grid>
         </Grid>

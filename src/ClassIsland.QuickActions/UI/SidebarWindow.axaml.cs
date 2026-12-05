@@ -1531,13 +1531,6 @@ public partial class SidebarWindow : Window
         MediaPlayIcon.IsVisible = !playing;
         MediaPauseIcon.IsVisible = playing;
 
-        // 循环模式：开启时高亮，单曲循环额外显示「1」
-        RepeatIcon.Stroke = _media.IsRepeatOn ? Brush.Parse("#FFD66B") : Brush.Parse("#9FB4C9");
-        RepeatOneMark.IsVisible = _media.IsRepeatTrack;
-        MediaRepeatButton.Background = _media.IsRepeatOn
-            ? Brush.Parse("#2AF0B83C")
-            : Brush.Parse("#14FFFFFF");
-
         // 进度（拖拽中不用后台值覆盖用户的手）
         if (!_progressDragging)
         {
@@ -1772,14 +1765,7 @@ public partial class SidebarWindow : Window
 
     // 音量 +/- 按钮已在 v1.2.1 按反馈移除（交回系统键盘），服务层 VolumeUp/Down 保留但不接 UI。
 
-    private void OnMediaRepeatPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (!IsPrimaryPress(e)) return;
-        e.Handled = true;
-        _media?.CycleRepeat();
-        StatusText.Text = "已切换循环模式（列表 ↔ 单曲）";
-        DispatcherTimer.RunOnce(UpdateMediaCard, TimeSpan.FromMilliseconds(260));
-    }
+    // 循环切换按钮已在 v1.2.2 按反馈移除（单曲循环用不到，省空间）；服务层 CycleRepeat 保留但不接 UI。
 
     private void OnMediaLyricsPressed(object? sender, PointerPressedEventArgs e)
     {
