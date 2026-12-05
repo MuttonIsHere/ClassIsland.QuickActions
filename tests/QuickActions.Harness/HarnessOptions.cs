@@ -11,6 +11,8 @@ internal sealed class HarnessOptions
     public int ExpandDurationMs { get; private set; }
     public bool SelfTestSystem { get; private set; }
     public int MuteHoldMs { get; private set; }
+    public int SelfTestLockSeconds { get; private set; }
+    public bool InjectHotkey { get; private set; } = true;
     public bool Backdrop { get; private set; } = true;
     public string? LogPath { get; private set; }
     public string? ConfigFolder { get; private set; }
@@ -43,6 +45,12 @@ internal sealed class HarnessOptions
                     break;
                 case "--selftest-system":
                     options.SelfTestSystem = true;
+                    break;
+                case "--selftest-lock":
+                    if (i + 1 < args.Length && int.TryParse(args[++i], out var lockSeconds)) options.SelfTestLockSeconds = lockSeconds;
+                    break;
+                case "--no-inject":
+                    options.InjectHotkey = false;
                     break;
                 case "--mute-hold":
                     if (i + 1 < args.Length && int.TryParse(args[++i], out var hold)) options.MuteHoldMs = hold;

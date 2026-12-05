@@ -46,7 +46,23 @@ scale=1.50 client=290x444 pos=(1485,231) panel=264x404 shift=0.0   expanded=True
 | 拖到右侧停靠 | 启动参数 `--edge right` + 配置文件 | 面板镜像到右边缘，箭头方向翻转 |
 | 不抢焦点 | `GetForegroundWindow()` 比对 | 三次采样均未抢焦点 |
 
-## 4. 打包
+## 4. 模块一自检（Core Audio + 内存）
+
+`QuickActions.Harness.exe --selftest-system`：
+
+```
+1) 读静音状态 = 未静音
+2) 切换为 静音 → applied=True 回读=已静音
+3) 还原为 未静音 → applied=True 回读=未静音
+RESULT: 静音读写链路 OK
+4) 内存清理：工作集 90MB → 1MB，托管堆 0MB → 0MB（已释放 89.5 MB）
+```
+
+- 静音走 `IMMDeviceEnumerator` → `IAudioEndpointVolume.SetMute/GetMute`，四步状态一致；
+- 结束后已还原为「未静音」（日志 `mute-hold restored: False`），没有把机器留在静音状态；
+- 内存清理只动当前进程（ClassIsland 宿主），不遍历别人的工作集。
+
+## 5. 打包
 
 ```
 dotnet build src/ClassIsland.QuickActions -c Release -p:CreateCipx=true

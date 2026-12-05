@@ -41,6 +41,7 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     private CheckBox? _moduleSlideCheck;
     private TextBox? _lockPasswordBox;
     private CheckBox? _clearPasswordCheck;
+    private TextBox? _lockHotkeyBox;
     private NumericUpDown? _lockAutoUnlockBox;
     private ComboBox? _edgeBox;
     private NumericUpDown? _widthBox;
@@ -192,10 +193,21 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         root.Children.Add(_clearPasswordCheck);
         root.Children.Add(Hint("已设置口令时口令输入框留空表示「不修改」。锁屏后按 Ctrl+Alt+L 任何时候都能解锁。"));
 
-        root.Children.Add(Label("自动解锁（分钟，安全网）"));
-        _lockAutoUnlockBox = Numeric("1 – 240", 1, 240, 5);
+        root.Children.Add(Label("解锁快捷键"));
+        _lockHotkeyBox = new TextBox
+        {
+            Text = _settings.LockHotkey,
+            Watermark = "Ctrl+Shift+Alt+U",
+            Margin = new Thickness(0, 0, 0, 4),
+        };
+        root.Children.Add(_lockHotkeyBox);
+        root.Children.Add(Hint("写法：修饰键 + 一个字母/数字/F1–F24，用 + 连接。默认 Ctrl+Shift+Alt+U（避开常见软件占用的组合）。"));
+        root.Children.Add(Hint("锁屏后还有另外三条后路：滑动解锁、右下角连点 5 下、以及下面的强制倒计时。"));
+
+        root.Children.Add(Label("强制自动解锁（秒，安全网）"));
+        _lockAutoUnlockBox = Numeric("30 – 600", 30, 600, 10);
         root.Children.Add(_lockAutoUnlockBox);
-        root.Children.Add(Hint("防止 Ctrl+Alt+Del 等意外导致锁死。默认 30 分钟，到点自动解除。"));
+        root.Children.Add(Hint("默认 120 秒。倒计时结束无条件解除锁定并卸载键盘钩子——这条不受任何按键状态影响，是最后一道保险。"));
 
         // 停靠边
         root.Children.Add(Label("停靠位置"));
@@ -356,7 +368,8 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     private void ReadControlsInto(QuickActionsSettings settings)
     {
         settings.EnableSystemControl = _moduleSystemCheck?.IsChecked ?? settings.EnableSystemControl;
-        settings.LockAutoUnlockMinutes = (int)(_lockAutoUnlockBox?.Value ?? settings.LockAutoUnlockMinutes);
+        settings.LockAutoUnlockSeconds = (int)(_lockAutoUnlockBox?.Value ?? settings.LockAutoUnlockSeconds);
+        settings.LockHotkey = (_lockHotkeyBox?.Text ?? settings.LockHotkey).Trim();
 
         if (_clearPasswordCheck?.IsChecked == true)
         {
@@ -382,7 +395,8 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     private void WriteSettingsToControls()
     {
         if (_moduleSystemCheck is not null) _moduleSystemCheck.IsChecked = _settings.EnableSystemControl;
-        if (_lockAutoUnlockBox is not null) _lockAutoUnlockBox.Value = _settings.LockAutoUnlockMinutes;
+        if (_lockAutoUnlockBox is not null) _lockAutoUnlockBox.Value = _settings.LockAutoUnlockSeconds;
+        if (_lockHotkeyBox is not null) _lockHotkeyBox.Text = _settings.LockHotkey;
         if (_lockPasswordBox is not null)
         {
             _lockPasswordBox.Text = string.Empty;

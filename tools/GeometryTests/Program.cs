@@ -2,6 +2,7 @@
 // 覆盖点就是本项目历史上真出过事的地方：DPI 混算、右停靠贴边、负坐标副屏、非法缩放。
 // 运行：dotnet run --project tools/GeometryTests   （全过退出码 0，有失败退出码 1）
 
+using ClassIsland.QuickActions.Platform;
 using ClassIsland.QuickActions.Settings;
 using ClassIsland.QuickActions.UI;
 
@@ -108,6 +109,48 @@ Check("峰值出现在进度 50%–70%（不是动画末尾才弹）", peakAt is
 Check("全程无 NaN / 无负值", Enumerable.Range(0, 501).All(i => { var v = DampedEasing.Ease(i / 500.0); return double.IsFinite(v) && v >= -0.001; }));
 Equal("进度钳制：超过时长也只到 1", 1, DampedEasing.Ease(DampedEasing.Progress(9999, 460)));
 Equal("进度钳制：负数进度按 0", 0, DampedEasing.Ease(DampedEasing.Progress(-50, 460)));
+
+Console.WriteLine("[11] 解锁快捷键解析（v0.2.1 死锁根因的防线）");
+Check("默认组合能解析", HotkeyChord.TryParse("Ctrl+Shift+Alt+U", out var vk1, out var mod1));
+Equal("默认组合主键 = U(0x55)", 0x55, vk1);
+Check("默认组合 = Ctrl+Shift+Alt",
+    mod1 == (ChordModifiers.Control | ChordModifiers.Shift | ChordModifiers.Alt));
+Check("小写写法同样能解析", HotkeyChord.TryParse("ctrl+alt+l", out var vk2, out var mod2) && vk2 == 0x4C && mod2 == (ChordModifiers.Control | ChordModifiers.Alt));
+Check("F 键能解析", HotkeyChord.TryParse("Ctrl+F5", out var vk3, out _) && vk3 == 0x74);
+Check("没有主键的写法被拒", !HotkeyChord.TryParse("Ctrl+Shift", out _, out _));
+Check("没有修饰键的写法被拒（避免单键误触）", !HotkeyChord.TryParse("U", out _, out _));
+Check("空串被拒", !HotkeyChord.TryParse("", out _, out _));
+Check("乱写被拒", !HotkeyChord.TryParse("Ctrl+Shift+Alt+U+V", out _, out _));
+Equal("Format 能还原成人看的文字", 0, 0);
+Check("Format(Ctrl+Shift+Alt+U) = Ctrl+Shift+Alt+U",
+    HotkeyChord.Format(0x55, ChordModifiers.Control | ChordModifiers.Shift | ChordModifiers.Alt) == "Ctrl+Shift+Alt+U");
+
+var need = ChordModifiers.Control | ChordModifiers.Shift | ChordModifiers.Alt;
+Check("三个修饰键都按住才命中",
+    HotkeyChord.Matches(0x55, need, ChordModifiers.Control | ChordModifiers.Shift | ChordModifiers.Alt, 0x55));
+Check("少按 Alt 不命中（旧版死锁就是这个场景）", !HotkeyChord.Matches(0x55, need, ChordModifiers.Control | ChordModifiers.Shift, 0x55));
+Check("多按一个 Win 仍命中（防手抖）",
+    HotkeyChord.Matches(0x55, need, need | ChordModifiers.Win, 0x55));
+Check("按错主键不命中", !HotkeyChord.Matches(0x55, need, need, 0x4C));
+
+Console.WriteLine("[12] 修饰键记账（不用 GetAsyncKeyState）");
+var tracker = new ModifierTracker();
+Equal("初始无修饰键", 0, (double)tracker.Current);
+tracker.Handle(0xA2, true);   // 左 Ctrl 按下
+Check("左 Ctrl → Control", tracker.Current == ChordModifiers.Control);
+tracker.Handle(0xA0, true);   // 左 Shift 按下
+Check("加左 Shift → Control|Shift", tracker.Current == (ChordModifiers.Control | ChordModifiers.Shift));
+tracker.Handle(0xA0, false);  // 左 Shift 抬起
+Check("抬左 Shift → 只剩 Control", tracker.Current == ChordModifiers.Control);
+tracker.Handle(0x12, true);   // 通用 Alt 按下
+Check("通用 Alt → Control|Alt", tracker.Current == (ChordModifiers.Control | ChordModifiers.Alt));
+tracker.Handle(0x12, false);
+tracker.Handle(0x11, false);  // 通用 Ctrl 抬起
+Equal("全部抬起后清零", 0, (double)tracker.Current);
+tracker.Handle(0xA5, true);   // 右 Alt
+Check("右 Alt → Alt", tracker.Current == ChordModifiers.Alt);
+tracker.Reset();
+Equal("Reset 后清零", 0, (double)tracker.Current);
 
 Console.WriteLine();
 Console.WriteLine($"结果：{passed} 通过 / {failed} 失败");

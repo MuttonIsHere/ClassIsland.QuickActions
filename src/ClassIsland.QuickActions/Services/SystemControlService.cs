@@ -29,13 +29,26 @@ public sealed class SystemControlService
     /// <summary>最近一次读到的静音状态；null = 读不到（无输出设备 / COM 不可用）。</summary>
     public bool? IsMuted { get; private set; }
 
+    /// <summary>true 表示静音状态是「虚拟按键 + 本地记账」推测出来的，不是设备读回来的。</summary>
+    public bool MuteIsSynthetic { get; private set; }
+
+    /// <summary>最近一次设备解析诊断（HRESULT 链），排查「找不到设备」时看这里。</summary>
+    public string MuteDiagnostics { get; private set; } = string.Empty;
+
     public bool IsLocked => _lockWindow is not null;
 
     /// <summary>重新读一次静音状态。返回 true 表示状态相比上次有变化（UI 需要刷新）。</summary>
     public bool RefreshMuteState()
     {
         var previous = IsMuted;
-        IsMuted = _audio.ReadMuted();
+        var status = _audio.Read();
+        IsMuted = status.Muted;
+        MuteIsSynthetic = status.Synthetic;
+        if (!string.IsNullOrEmpty(status.Diagnostics))
+        {
+            MuteDiagnostics = status.Diagnostics;
+        }
+
         return previous != IsMuted;
     }
 
@@ -86,13 +99,16 @@ public sealed class SystemControlService
 
         try
         {
-            var window = new LockOverlayWindow(_settings.LockPasswordHash, _settings.LockAutoUnlockMinutes);
+            var window = new LockOverlayWindow(
+                _settings.LockPasswordHash,
+                _settings.LockAutoUnlockSeconds,
+                _settings.LockHotkey);
             window.Closed += (_, _) =>
             {
                 _lockWindow = null;
                 PluginLog.Info("锁屏遮罩已关闭");
             };
-            window.Unlocked += () => PluginLog.Info("锁屏已解锁");
+            window.Unlocked += reason => PluginLog.Info($"锁屏已解锁（{reason}）");
 
             _lockWindow = window;
             window.Show();

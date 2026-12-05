@@ -599,13 +599,17 @@ public partial class SidebarWindow : Window
         var muted = _system.ToggleMute();
         if (muted is null)
         {
-            StatusText.Text = "静音失败：拿不到默认播放设备";
+            StatusText.Text = "静音失败：设备接口与虚拟静音键都没成功（详见插件日志）";
             return;
         }
 
         UpdateMuteAction();
-        StatusText.Text = muted.Value ? "已静音（任务栏扬声器图标同步变化）" : "已取消静音";
-        PluginLog.Info($"一键静音 → {(muted.Value ? "静音" : "取消静音")}");
+
+        var viaKey = _system.MuteIsSynthetic;
+        StatusText.Text = muted.Value
+            ? (viaKey ? "已静音（设备接口不可用，已用虚拟静音键）" : "已静音（任务栏扬声器图标同步变化）")
+            : "已取消静音";
+        PluginLog.Info($"一键静音 → {(muted.Value ? "静音" : "取消静音")} viaKey={viaKey}");
     }
 
     private void OnLockPressed()

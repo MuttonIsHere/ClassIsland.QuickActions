@@ -9,46 +9,56 @@
         ShowActivated="True"
         CanResize="False" CanMinimize="False" CanMaximize="False"
         Background="#F2070C15"
-        Cursor="None"
+        Cursor="Hand"
         Focusable="True">
 
   <!--
-    防呆锁屏的全屏遮罩。
-    视觉刻意做"暗+一点点蓝"，不刺眼但一眼能看出被锁；中间只留三行信息，避免学生盯着看。
-    鼠标指针整体隐藏（Cursor=None），配合键盘钩子吞键，形成"看起来完全没反应"的效果。
+    防呆锁屏遮罩（v0.2.1 重做）。
+
+    设计原则变了：v0.2.0 只有一条键盘钩子，钩子一失效就死锁。
+    现在屏幕上摆着 4 条互相独立的解锁路径 + 1 条无条件兜底：
+
+      ① 快捷键（默认 Ctrl+Shift+Alt+U，可自定义）—— 键盘路径
+      ② 口令输入（可选）                        —— 键盘路径（钩子对字符键放行）
+      ③ 滑动解锁（拖动圆钮到右端）              —— 鼠标/触摸路径，完全不经过键盘钩子
+      ④ 右下角连点 5 下                        —— 鼠标/触摸路径，完全不经过键盘钩子
+      ⑤ 强制倒计时自动解锁（默认 120 秒）      —— 定时器路径，无条件执行
+
+    鼠标指针保持可见（Cursor=Hand）：隐藏指针会让"滑动/连点"这两条后路变得不可用。
   -->
 
   <Grid>
     <!-- 背景微光 -->
     <Border IsHitTestVisible="False">
       <Border.Background>
-        <RadialGradientBrush Center="50%,38%" GradientOrigin="50%,38%" RadiusX="70%" RadiusY="60%">
+        <RadialGradientBrush Center="50%,36%" GradientOrigin="50%,36%" RadiusX="70%" RadiusY="60%">
           <GradientStop Color="#2A2E5B9B" Offset="0" />
           <GradientStop Color="#00000000" Offset="1" />
         </RadialGradientBrush>
       </Border.Background>
     </Border>
 
-    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="18">
+    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="16">
+
       <!-- 锁图标 -->
-      <Border Width="96" Height="96" CornerRadius="30" HorizontalAlignment="Center"
+      <Border Width="88" Height="88" CornerRadius="28" HorizontalAlignment="Center"
               Background="#1AFFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1.5">
         <Path Data="M6.5,10.5 H17.5 A1.5,1.5 0 0 1 19,12 V19 A1.5,1.5 0 0 1 17.5,20.5 H6.5 A1.5,1.5 0 0 1 5,19 V12 A1.5,1.5 0 0 1 6.5,10.5 Z M8.5,10.5 V7.5 A3.5,3.5 0 0 1 15.5,7.5 V10.5"
               Stroke="#9CC7FF" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"
-              Stretch="Uniform" Width="46" Height="46"
+              Stretch="Uniform" Width="42" Height="42"
               HorizontalAlignment="Center" VerticalAlignment="Center" />
       </Border>
 
-      <TextBlock Text="大屏已锁定" FontSize="40" FontWeight="SemiBold"
+      <TextBlock Text="大屏已锁定" FontSize="38" FontWeight="SemiBold"
                  Foreground="#F2F7FD" HorizontalAlignment="Center" />
 
-      <TextBlock x:Name="HintText" Text="按 Ctrl + Alt + L 解锁" FontSize="17"
+      <TextBlock x:Name="HintText" Text="按 Ctrl+Shift+Alt+U 解锁" FontSize="16"
                  Foreground="#8FA6BC" HorizontalAlignment="Center" />
 
       <!-- 口令输入（设置了口令才显示） -->
       <Border x:Name="PasswordPanel" IsVisible="False" HorizontalAlignment="Center"
               Background="#14FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1"
-              CornerRadius="12" Padding="10,2" Margin="0,6,0,0">
+              CornerRadius="12" Padding="10,2" Margin="0,2,0,0">
         <TextBox x:Name="PasswordBox"
                  Width="260" Height="42" FontSize="17"
                  Background="Transparent" BorderThickness="0"
@@ -58,8 +68,48 @@
                  VerticalContentAlignment="Center" />
       </Border>
 
-      <TextBlock x:Name="FooterText" FontSize="13" Foreground="#5F7488" HorizontalAlignment="Center"
-                 Margin="0,10,0,0" />
+      <!-- ③ 滑动解锁（鼠标/触摸，不经过键盘钩子） -->
+      <Border x:Name="SlideTrack" Width="320" Height="60" CornerRadius="30" Margin="0,6,0,0"
+              Background="#16FFFFFF" BorderBrush="#2EFFFFFF" BorderThickness="1"
+              PointerPressed="OnSlidePressed"
+              PointerMoved="OnSlideMoved"
+              PointerReleased="OnSlideReleased"
+              PointerCaptureLost="OnSlideCaptureLost"
+              ToolTip.Tip="按住圆钮向右拖到底">
+        <Grid>
+          <TextBlock Text="滑动解锁" FontSize="15" Foreground="#8FA6BC"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+          <Border x:Name="SlideKnob" Width="52" Height="52" CornerRadius="26"
+                  HorizontalAlignment="Left" VerticalAlignment="Center" Margin="4,0,0,0"
+                  Background="#3D9BEA">
+            <Path Data="M2,7 L8,12 L2,17" Stroke="#F0F8FF" StrokeThickness="1.9"
+                  StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform"
+                  Width="8" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </Grid>
+      </Border>
+
+      <!-- ⑤ 强制倒计时 -->
+      <TextBlock x:Name="CountdownText" FontSize="15" Foreground="#FFC46B"
+                 HorizontalAlignment="Center" Margin="0,4,0,0" />
+      <TextBlock Text="倒计时结束会自动解除锁定，不会锁死" FontSize="12"
+                 Foreground="#5F7488" HorizontalAlignment="Center" />
     </StackPanel>
+
+    <!-- ④ 右下角连点 5 下（几乎看不见，但鼠标能点到） -->
+    <Border x:Name="EmergencyHotspot" Width="96" Height="96"
+            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,8,8"
+            Background="#01000000" Cursor="Hand"
+            PointerPressed="OnHotspotPressed"
+            ToolTip.Tip="连点 5 下解锁">
+      <StackPanel Orientation="Horizontal" Spacing="6"
+                  HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Ellipse x:Name="Dot1" Width="6" Height="6" Fill="#33FFFFFF" />
+        <Ellipse x:Name="Dot2" Width="6" Height="6" Fill="#33FFFFFF" />
+        <Ellipse x:Name="Dot3" Width="6" Height="6" Fill="#33FFFFFF" />
+        <Ellipse x:Name="Dot4" Width="6" Height="6" Fill="#33FFFFFF" />
+        <Ellipse x:Name="Dot5" Width="6" Height="6" Fill="#33FFFFFF" />
+      </StackPanel>
+    </Border>
   </Grid>
 </Window>

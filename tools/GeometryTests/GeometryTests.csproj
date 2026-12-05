@@ -15,5 +15,7 @@
     <Compile Include="..\..\src\ClassIsland.QuickActions\UI\SidebarGeometry.cs" Link="Linked\SidebarGeometry.cs" />
     <Compile Include="..\..\src\ClassIsland.QuickActions\Settings\QuickActionsSettings.cs" Link="Linked\QuickActionsSettings.cs" />
     <Compile Include="..\..\src\ClassIsland.QuickActions\UI\DampedEasing.cs" Link="Linked\DampedEasing.cs" />
+    <Compile Include="..\..\src\ClassIsland.QuickActions\Platform\HotkeyChord.cs" Link="Linked\HotkeyChord.cs" />
+    <Compile Include="..\..\src\ClassIsland.QuickActions\Platform\ModifierTracker.cs" Link="Linked\ModifierTracker.cs" />
   </ItemGroup>
 </Project>

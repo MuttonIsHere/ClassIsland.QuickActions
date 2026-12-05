@@ -76,8 +76,11 @@ public sealed class QuickActionsSettings
     /// <summary>解锁口令的 SHA-256 十六进制；空串表示只允许 Ctrl+Alt+L 解锁。</summary>
     public string LockPasswordHash { get; set; } = string.Empty;
 
-    /// <summary>自动解锁分钟数（安全网，防止把教室电脑锁死）。</summary>
-    public int LockAutoUnlockMinutes { get; set; } = 30;
+    /// <summary>强制自动解锁秒数（安全网，防止把教室电脑锁死）。默认 120 秒。</summary>
+    public int LockAutoUnlockSeconds { get; set; } = 120;
+
+    /// <summary>解锁快捷键文本（默认 Ctrl+Shift+Alt+U，刻意避开被其它软件抢的组合）。</summary>
+    public string LockHotkey { get; set; } = Platform.HotkeyChord.DefaultText;
 
     /// <summary>把配置钳制到安全区间。任何来源（JSON / 设置页）的值都必须过一遍。</summary>
     public void Normalize()
@@ -93,8 +96,14 @@ public sealed class QuickActionsSettings
             Edge = SidebarEdge.Left;
         }
 
-        LockAutoUnlockMinutes = Math.Clamp(LockAutoUnlockMinutes, 1, 240);
+        LockAutoUnlockSeconds = Math.Clamp(LockAutoUnlockSeconds, 30, 600);
         LockPasswordHash = (LockPasswordHash ?? string.Empty).Trim();
+
+        // 快捷键解析不了就退回默认，绝不留一个"配了但按不出来"的组合。
+        if (!Platform.HotkeyChord.TryParse(LockHotkey, out _, out _))
+        {
+            LockHotkey = Platform.HotkeyChord.DefaultText;
+        }
     }
 
     /// <summary>深拷贝（设置页「还原默认」用）。</summary>

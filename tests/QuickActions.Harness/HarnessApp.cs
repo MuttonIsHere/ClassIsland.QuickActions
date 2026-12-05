@@ -21,30 +21,89 @@ internal sealed class HarnessApp : Application
         Styles.Add(new FluentTheme());
     }
 
+    /// <summary>
+    /// 锁屏端到端自检：真的显示遮罩，2 秒后注入配置的解锁组合键，
+    /// 看遮罩是否被关闭。若注入无效，则等强制倒计时兜底 —— 两条路径都会被写进日志。
+    /// 强制解锁秒数由命令行给（默认 10 秒起步），最坏情况也只锁这么久。
+    /// </summary>
+    private static void RunLockSelfTest(HarnessOptions options)
+    {
+        var seconds = Math.Clamp(options.SelfTestLockSeconds, 10, 600);
+        var start = DateTime.UtcNow;
+        var reason = "(未解锁)";
+
+        HarnessLog.Write("== 锁屏自检开始 ==");
+        HarnessLog.Write($"强制解锁={seconds}s 注入快捷键={options.InjectHotkey} 快捷键={ClassIsland.QuickActions.Platform.HotkeyChord.DefaultText}");
+
+        var overlay = new ClassIsland.QuickActions.UI.LockOverlayWindow(
+            string.Empty,
+            seconds,
+            ClassIsland.QuickActions.Platform.HotkeyChord.DefaultText);
+
+        overlay.Unlocked += r =>
+        {
+            reason = r;
+            HarnessLog.Write($"unlocked: {r}（用时 {(DateTime.UtcNow - start).TotalSeconds:F1}s）");
+        };
+
+        overlay.Closed += (_, _) =>
+        {
+            var elapsed = (DateTime.UtcNow - start).TotalSeconds;
+            reason = overlay.LastUnlockReason;
+            HarnessLog.Write($"overlay closed，总用时 {elapsed:F1}s，reason={reason}");
+            HarnessLog.Write(reason.Contains("快捷键")
+                ? "RESULT: 快捷键解锁 OK"
+                : reason.Contains("倒计时") || reason.Contains("看门狗")
+                    ? "RESULT: 强制超时兜底 OK"
+                    : $"RESULT: 其它路径（{reason}）");
+            ShutdownApp();
+        };
+
+        overlay.Show();
+
+        if (options.InjectHotkey)
+        {
+            DispatcherTimer.RunOnce(() =>
+            {
+                HarnessLog.Write("注入 Ctrl+Shift+Alt+U ...");
+                ClassIsland.QuickActions.Platform.SyntheticKeys.SendHotkey(
+                    ClassIsland.QuickActions.Platform.HotkeyChord.DefaultVirtualKey,
+                    ClassIsland.QuickActions.Platform.HotkeyChord.DefaultModifiers);
+            }, TimeSpan.FromSeconds(2));
+        }
+
+        // 测试进程自身的兜底：遮罩没关就退出，别把测试挂死。
+        DispatcherTimer.RunOnce(() =>
+        {
+            HarnessLog.Write("TIMEOUT: 遮罩未关闭（说明连兜底都失效，问题严重）");
+            ShutdownApp();
+        }, TimeSpan.FromSeconds(seconds + 8));
+    }
+
     /// <summary>模块一自检：静音读/写/还原 + 内存清理。结果写日志，不改用户最终状态。</summary>
     private static void RunSystemSelfTest()
     {
         var audio = new ClassIsland.QuickActions.Services.AudioMuteService();
 
         HarnessLog.Write("== 系统控制自检 ==");
-        var initial = audio.ReadMuted();
-        HarnessLog.Write($"1) 读静音状态 = {Describe(initial)}");
+        var initial = audio.Read();
+        HarnessLog.Write($"1) 读静音状态 = {Describe(initial.Muted)}（合成={initial.Synthetic} 设备诊断={initial.Diagnostics}）");
 
-        if (initial is null)
+        if (initial.Muted is null)
         {
-            HarnessLog.Write("!! 拿不到默认播放设备，静音链路无法验证");
+            HarnessLog.Write("!! 完全读不到静音状态（设备与虚拟按键都不可用）");
         }
         else
         {
-            var toggled = audio.SetMuted(!initial.Value);
-            var afterToggle = audio.ReadMuted();
-            HarnessLog.Write($"2) 切换为 {(initial.Value ? "取消静音" : "静音")} → applied={toggled} 回读={Describe(afterToggle)}");
+            var afterToggle = audio.Toggle();
+            var readBack = audio.Read();
+            HarnessLog.Write($"2) 翻转 → 返回={Describe(afterToggle)} 回读={Describe(readBack.Muted)}（合成={readBack.Synthetic}）");
 
-            var restored = audio.SetMuted(initial.Value);
-            var afterRestore = audio.ReadMuted();
-            HarnessLog.Write($"3) 还原为 {Describe(initial)} → applied={restored} 回读={Describe(afterRestore)}");
+            var restore = audio.Toggle();
+            var readRestore = audio.Read();
+            HarnessLog.Write($"3) 再翻转还原 → 返回={Describe(restore)} 回读={Describe(readRestore.Muted)}");
 
-            var ok = afterToggle == !initial && afterRestore == initial;
+            var ok = afterToggle == !initial.Muted && readBack.Muted == !initial.Muted && readRestore.Muted == initial.Muted;
             HarnessLog.Write(ok ? "RESULT: 静音读写链路 OK" : "RESULT: 静音读写链路不一致（见上）");
         }
 
@@ -77,6 +136,13 @@ internal sealed class HarnessApp : Application
 
         PluginLog.Init(configFolder);
         PluginLog.Info($"== Harness 启动 == edge={options.Edge} expanded={options.StartExpanded}");
+
+        if (options.SelfTestLockSeconds > 0)
+        {
+            RunLockSelfTest(options);
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
 
         if (options.SelfTestSystem)
         {
@@ -145,16 +211,20 @@ internal sealed class HarnessApp : Application
         if (options.MuteHoldMs > 0)
         {
             var audio = new ClassIsland.QuickActions.Services.AudioMuteService();
-            var before = audio.ReadMuted();
-            var applied = audio.SetMuted(true);
-            HarnessLog.Write($"mute-hold: before={before} applied={applied} now={audio.ReadMuted()}");
+            var before = audio.Read();
+            var applied = before.Muted == false ? audio.Toggle() : null;
+            HarnessLog.Write($"mute-hold: before={Describe(before.Muted)} applied={Describe(applied)} now={Describe(audio.Read().Muted)}");
 
             DispatcherTimer.RunOnce(() =>
             {
-                audio.SetMuted(before ?? false);
-                var restored = audio.ReadMuted();
-                HarnessLog.Write($"mute-hold restored: {restored}");
-                PluginLog.Info($"mute-hold 恢复：{restored}");
+                if (applied is not null)
+                {
+                    audio.Toggle();
+                }
+
+                var restored = audio.Read();
+                HarnessLog.Write($"mute-hold restored: {Describe(restored.Muted)}");
+                PluginLog.Info($"mute-hold 恢复：{Describe(restored.Muted)}");
             }, TimeSpan.FromMilliseconds(options.MuteHoldMs));
         }
 
