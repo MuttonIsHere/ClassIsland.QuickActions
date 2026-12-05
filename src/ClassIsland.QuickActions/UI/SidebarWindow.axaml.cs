@@ -855,8 +855,49 @@ public partial class SidebarWindow : Window
         MediaPlayButton.Opacity = 1.0;
     }
 
+    /// <summary>
+    /// 收起时把手上的状态点：静音=红，播放中=蓝，有会话但暂停=灰，没有会话=不显示。
+    /// 媒体状态是事件驱动的，收起时也会持续刷新，所以这个小点不会过期。
+    /// </summary>
+    private void UpdateHandleIndicator()
+    {
+        if (HandleDot is null)
+        {
+            return;
+        }
+
+        var muted = _system?.IsMuted == true;
+        var mediaOn = _settings.EnableMedia && _media is not null;
+
+        if (muted)
+        {
+            HandleDot.Fill = Brush.Parse("#FF7B7B");
+            HandleDot.IsVisible = true;
+            return;
+        }
+
+        if (mediaOn && _media!.IsPlaying)
+        {
+            HandleDot.Fill = Brush.Parse("#7FC4FF");
+            HandleDot.IsVisible = true;
+            return;
+        }
+
+        if (mediaOn && _media!.HasSession)
+        {
+            HandleDot.Fill = Brush.Parse("#5F7488");
+            HandleDot.IsVisible = true;
+            return;
+        }
+
+        HandleDot.IsVisible = false;
+    }
+
     private void UpdateMediaCard()
     {
+        // 先刷把手上的状态点：收起时这是唯一能看到媒体/静音状态的地方。
+        UpdateHandleIndicator();
+
         if (_media is null || !_settings.EnableMedia)
         {
             MediaCard.IsVisible = false;

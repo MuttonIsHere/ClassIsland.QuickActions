@@ -75,12 +75,18 @@
           <GradientStop Color="#E62C74C4" Offset="1" />
         </LinearGradientBrush>
       </Border.Background>
-      <Path x:Name="HandleChevron"
-            Data="M0,0 L4.2,4.6 L0,9.2"
-            Stroke="#F0F8FF" StrokeThickness="1.7"
-            StrokeLineCap="Round" StrokeJoin="Round"
-            Stretch="Uniform" Width="5" Height="10"
-            HorizontalAlignment="Center" VerticalAlignment="Center" />
+      <Grid>
+        <Path x:Name="HandleChevron"
+              Data="M0,0 L4.2,4.6 L0,9.2"
+              Stroke="#F0F8FF" StrokeThickness="1.7"
+              StrokeLineCap="Round" StrokeJoin="Round"
+              Stretch="Uniform" Width="5" Height="10"
+              HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <!-- 收起态的状态指示点：静音=红，播放中=蓝，有会话但暂停=灰（10px 宽的把手只放得下 6px 的点） -->
+        <Ellipse x:Name="HandleDot" Width="6" Height="6" IsVisible="False"
+                 HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,9"
+                 Fill="#7FC4FF" />
+      </Grid>
     </Border>
 
     <!-- ═══ 面板 ═══ -->
@@ -219,7 +225,7 @@
           </ItemsControl>
 
           <TextBlock Grid.Row="4" x:Name="StatusText"
-                     Text="模块一 · 系统控制已接入"
+                     Text="系统控制 · 白板 · 媒体已就绪"
                      FontSize="10.5" Foreground="#76909F" TextWrapping="Wrap" Margin="2,6,0,0" />
 
           <Grid Grid.Row="5" ColumnDefinitions="Auto,*,Auto" Margin="2,8,2,0">
@@ -227,7 +233,7 @@
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10.5" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v0.4.0 · 模块三" FontSize="10" Foreground="#5F7488"
+            <TextBlock Grid.Column="2" Text="v0.4.0 · 正式版" FontSize="10" Foreground="#5F7488"
                        VerticalAlignment="Center" />
           </Grid>
         </Grid>

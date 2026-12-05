@@ -114,6 +114,57 @@ internal sealed class HarnessApp : Application
     }
 
     /// <summary>
+    /// 静音"音量爆炸"专项验收：
+    ///   复现"启动前系统已静音" → 点一次静音按钮（解除静音）→ 断言
+    ///   ① 状态确实变成未静音；② 音量标量与静音前完全一致（不允许被拉到 100%）。
+    /// </summary>
+    private static void RunMuteGuardSelfTest()
+    {
+        var audio = new ClassIsland.QuickActions.Services.AudioMuteService();
+
+        HarnessLog.Write("== 静音音量守卫自检 ==");
+
+        var initial = audio.Read();
+        HarnessLog.Write($"0) 启动读取：muted={Describe(initial.Muted)} 音量={DescribeScalar(initial.VolumeScalar)} 设备={initial.Diagnostics}");
+
+        if (initial.Muted is null)
+        {
+            HarnessLog.Write("FAIL: 读不到静音状态，无法继续");
+            return;
+        }
+
+        // 保证进入"静音中"这个前提（如果本来不静音，先静音一次）
+        if (initial.Muted == false)
+        {
+            var muteResult = audio.Toggle();
+            HarnessLog.Write($"0.1) 预置：先静音一次 → {Describe(muteResult.Muted)}（{muteResult.Note}）");
+        }
+
+        var beforeUnmute = audio.Read();
+        var savedScalar = beforeUnmute.VolumeScalar;
+        HarnessLog.Write($"1) 静音中基准：muted={Describe(beforeUnmute.Muted)} 音量={DescribeScalar(savedScalar)}");
+
+        // 点一下按钮 = 解除静音
+        var unmuted = audio.Toggle();
+        var afterUnmute = audio.Read();
+        HarnessLog.Write($"2) 点击解除静音：返回={Describe(unmuted.Muted)}（{unmuted.Note}）");
+        HarnessLog.Write($"   回读：muted={Describe(afterUnmute.Muted)} 音量={DescribeScalar(afterUnmute.VolumeScalar)}");
+
+        var stateOk = afterUnmute.Muted == false;
+        var volumeOk = savedScalar is { } s0 && afterUnmute.VolumeScalar is { } s1 && Math.Abs(s0 - s1) < 0.01;
+
+        HarnessLog.Write($"3) 断言：状态已解除={stateOk} 音量未被改动={volumeOk}");
+        HarnessLog.Write(stateOk && volumeOk
+            ? "RESULT: PASS —— 静音状态下启动 → 点击 → 成功取消静音且音量保持不变"
+            : "RESULT: FAIL —— 见上（状态或音量不符合预期）");
+
+        // 还原到起始状态，别把机器留在中途状态
+        var restore = audio.Toggle();
+        var afterRestore = audio.Read();
+        HarnessLog.Write($"4) 还原：{Describe(restore.Muted)} 音量={DescribeScalar(afterRestore.VolumeScalar)}（用于收尾，不影响结论）");
+    }
+
+    /// <summary>
     /// 模块三自检：SMTC 是否可用、能否读到当前曲目、三个控制方法是否被播放器接受。
     /// 会把音乐暂停约 1 秒再恢复（仅在有会话时），日志里会写明。
     /// </summary>
@@ -429,6 +480,14 @@ internal sealed class HarnessApp : Application
 
         PluginLog.Init(configFolder);
         PluginLog.Info($"== Harness 启动 == edge={options.Edge} expanded={options.StartExpanded}");
+
+        if (options.SelfTestMuteGuard)
+        {
+            RunMuteGuardSelfTest();
+            Dispatcher.UIThread.Post(ShutdownApp);
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
 
         if (options.SelfTestMedia)
         {

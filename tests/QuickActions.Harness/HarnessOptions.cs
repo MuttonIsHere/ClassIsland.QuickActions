@@ -19,6 +19,7 @@ internal sealed class HarnessOptions
     public string? WhiteboardShotPath { get; private set; }
     public bool SelfTestMedia { get; private set; }
     public bool ShowMediaCard { get; private set; }
+    public bool SelfTestMuteGuard { get; private set; }
     public bool Backdrop { get; private set; } = true;
     public string? LogPath { get; private set; }
     public string? ConfigFolder { get; private set; }
@@ -57,6 +58,9 @@ internal sealed class HarnessOptions
                     break;
                 case "--selftest-ink":
                     if (i + 1 < args.Length) options.InkOutputPath = args[++i];
+                    break;
+                case "--selftest-mute-guard":
+                    options.SelfTestMuteGuard = true;
                     break;
                 case "--show-media-card":
                     options.ShowMediaCard = true;
