@@ -166,8 +166,7 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
 
         _moduleSlideCheck = new CheckBox
         {
-            Content = "课件续页：上次停在第 X 页（模块四，开发中）",
-            IsEnabled = false,
+            Content = "课件续页：记录页码 + 一键从上次那页放映（模块四）",
             Margin = new Thickness(0, 0, 0, 8),
         };
         root.Children.Add(_moduleSlideCheck);
@@ -368,6 +367,7 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         settings.EnableSystemControl = _moduleSystemCheck?.IsChecked ?? settings.EnableSystemControl;
         settings.EnableWhiteboard = _moduleWhiteboardCheck?.IsChecked ?? settings.EnableWhiteboard;
         settings.EnableMedia = _moduleMediaCheck?.IsChecked ?? settings.EnableMedia;
+        settings.EnableSlideResume = _moduleSlideCheck?.IsChecked ?? settings.EnableSlideResume;
         settings.LockAutoUnlockSeconds = (int)(_lockAutoUnlockBox?.Value ?? settings.LockAutoUnlockSeconds);
         settings.LockHotkey = (_lockHotkeyBox?.Text ?? settings.LockHotkey).Trim();
 
@@ -397,6 +397,7 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         if (_moduleSystemCheck is not null) _moduleSystemCheck.IsChecked = _settings.EnableSystemControl;
         if (_moduleWhiteboardCheck is not null) _moduleWhiteboardCheck.IsChecked = _settings.EnableWhiteboard;
         if (_moduleMediaCheck is not null) _moduleMediaCheck.IsChecked = _settings.EnableMedia;
+        if (_moduleSlideCheck is not null) _moduleSlideCheck.IsChecked = _settings.EnableSlideResume;
         if (_lockAutoUnlockBox is not null) _lockAutoUnlockBox.Value = _settings.LockAutoUnlockSeconds;
         if (_lockHotkeyBox is not null) _lockHotkeyBox.Text = _settings.LockHotkey;
         if (_lockPasswordBox is not null)

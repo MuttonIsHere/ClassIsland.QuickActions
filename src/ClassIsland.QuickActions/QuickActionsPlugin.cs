@@ -34,13 +34,23 @@ public sealed class QuickActionsPlugin : PluginBase
             var system = new SystemControlService(settings);
             var whiteboard = new WhiteboardService(settings, () => store.TrySave(settings));
             var media = new MediaSessionService();
-            var sidebar = new SidebarService(settings, store, system, whiteboard, media);
+
+            // 模块四：课件台账与监听（台账放在插件配置目录，卸载插件也不会丢）
+            var ledger = new Slides.SlideLedger(PluginConfigFolder);
+            var slides = new Slides.SlideMonitor(ledger);
+            if (settings.EnableSlideResume)
+            {
+                slides.Start();
+            }
+
+            var sidebar = new SidebarService(settings, store, system, whiteboard, media, slides);
 
             services.AddSingleton(store);
             services.AddSingleton(settings);
             services.AddSingleton(system);
             services.AddSingleton(whiteboard);
             services.AddSingleton(media);
+            services.AddSingleton(slides);
             services.AddSingleton(sidebar);
 
             // 设置页单独兜底：注册失败不能影响侧边栏本身。

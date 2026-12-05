@@ -24,4 +24,16 @@
     <ProjectReference Include="..\..\src\ClassIsland.QuickActions\ClassIsland.QuickActions.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!--
+      宿主（ClassIsland.Core 2.1.0.1）自己依赖 System.Text.Json 9.0.2，运行时由宿主提供，
+      所以插件工程把它排除在输出之外（ExcludeAssets=runtime）。但 Harness 是独立进程，
+      没人给它这个 DLL，自检时会 FileNotFound —— 这里补一份，仅影响测试工程。
+    -->
+    <PackageReference Include="System.Text.Json" Version="9.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+  </ItemGroup>
+
 </Project>

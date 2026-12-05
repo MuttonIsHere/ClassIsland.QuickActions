@@ -114,6 +114,70 @@ internal sealed class HarnessApp : Application
     }
 
     /// <summary>
+    /// 模块四自检：台账往返 + 演示软件探测 + COM 不可用时的降级文案。
+    /// 刻意不启动 Office：那会在用户屏幕上弹窗，且首次启动要十几秒。
+    /// </summary>
+    private static void RunSlideSelfTest()
+    {
+        HarnessLog.Write("== 课件续页自检 ==");
+
+        var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "qa-slide-test-" + Guid.NewGuid().ToString("N")[..8]);
+        System.IO.Directory.CreateDirectory(folder);
+
+        // 1) 台账往返
+        var ledger = new ClassIsland.QuickActions.Slides.SlideLedger(folder);
+        ledger.Remember(@"D:/课件/第3课.pptx", "第3课.pptx", 7, 24, "PowerPoint");
+
+        var reloaded = new ClassIsland.QuickActions.Slides.SlideLedger(folder);
+        var byPath = reloaded.Find(@"D:/课件/第3课.pptx", "第3课.pptx");
+        var byNameOnly = reloaded.Find(null, "第3课.pptx");
+
+        HarnessLog.Write($"1) 台账写入后重读：按路径找到 lastPage={byPath?.LastPage} total={byPath?.TotalPages}；按文件名兜底找到 lastPage={byNameOnly?.LastPage}");
+        HarnessLog.Write(byPath?.LastPage == 7 && byPath.TotalPages == 24
+            ? "   台账往返 OK"
+            : "   台账往返异常（见上）");
+
+        // 2) 页码夹紧：超过总页数应被夹到 24
+        ledger.Remember(@"D:/课件/第3课.pptx", "第3课.pptx", 999, 24, "PowerPoint");
+        var clamped = new ClassIsland.QuickActions.Slides.SlideLedger(folder).Find(@"D:/课件/第3课.pptx", "第3课.pptx");
+        HarnessLog.Write($"2) 页码夹紧：写入 999/24 → 读回 {clamped?.LastPage}（期望 24）");
+
+        // 3) 探测当前演示软件
+        var suite = ClassIsland.QuickActions.Slides.SuiteDetector.Detect();
+        HarnessLog.Write($"3) 屏幕上的演示软件：{suite.Kind}（{suite.DisplayName} 进程={suite.ProcessName}）");
+
+        // 4) COM 读取（没有 Office 时应优雅返回 null + 中文原因）
+        var bridge = new ClassIsland.QuickActions.Slides.SlideBridge();
+        var snapshot = bridge.TrySnapshot(out var error);
+        HarnessLog.Write(snapshot is null
+            ? $"4) COM 读取：返回 null，原因=「{error}」（有 Office 时这里应给出文件名与页码）"
+            : $"4) COM 读取：{snapshot.FileName} 第 {snapshot.CurrentPage}/{snapshot.TotalPages} 页 放映中={snapshot.Showing} 套件={snapshot.Suite}");
+
+        // 5) 续播降级：不存在的课件必须返回 false + 中文提示，而不是抛异常
+        var resumed = bridge.TryResume(@"D:/不存在.pptx", "不存在.pptx", 5, out var resumeError);
+        HarnessLog.Write($"5) 续播不存在的课件：ok={resumed} 提示=「{resumeError}」");
+
+        // 6) 台账坏文件留档
+        System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "slide-ledger.json"), "{ 这不是 JSON");
+        var recovered = new ClassIsland.QuickActions.Slides.SlideLedger(folder);
+        var backups = System.IO.Directory.GetFiles(folder, "slide-ledger.json.corrupt-*");
+        HarnessLog.Write($"6) 坏台账恢复：留档文件 {backups.Length} 个，新台账条目 {recovered.All().Count} 条");
+
+        HarnessLog.Write(byPath?.LastPage == 7 && clamped?.LastPage == 24 && !resumed
+            ? "RESULT: 台账 / 夹紧 / 降级 全部符合预期"
+            : "RESULT: 有不符合预期的项，见上");
+
+        try
+        {
+            System.IO.Directory.Delete(folder, recursive: true);
+        }
+        catch
+        {
+            // 清理失败无所谓
+        }
+    }
+
+    /// <summary>
     /// 静音"音量爆炸"专项验收：
     ///   复现"启动前系统已静音" → 点一次静音按钮（解除静音）→ 断言
     ///   ① 状态确实变成未静音；② 音量标量与静音前完全一致（不允许被拉到 100%）。
@@ -481,6 +545,14 @@ internal sealed class HarnessApp : Application
         PluginLog.Init(configFolder);
         PluginLog.Info($"== Harness 启动 == edge={options.Edge} expanded={options.StartExpanded}");
 
+        if (options.SelfTestSlide)
+        {
+            RunSlideSelfTest();
+            Dispatcher.UIThread.Post(ShutdownApp);
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
         if (options.SelfTestMuteGuard)
         {
             RunMuteGuardSelfTest();
@@ -568,7 +640,14 @@ internal sealed class HarnessApp : Application
             return;
         }
 
-        var sidebar = new SidebarWindow(settings, () => HarnessLog.Write("persist requested by window"), system);
+        // 预览实例也接上真实的课件监听，这样卡片显示的是真实状态而不是假数据
+        var demoLedgerFolder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "qa-slide-preview");
+        System.IO.Directory.CreateDirectory(demoLedgerFolder);
+        var demoSlides = new ClassIsland.QuickActions.Slides.SlideMonitor(
+            new ClassIsland.QuickActions.Slides.SlideLedger(demoLedgerFolder));
+        demoSlides.Start();
+
+        var sidebar = new SidebarWindow(settings, () => HarnessLog.Write("persist requested by window"), system, null, null, demoSlides);
 
         if (options.ShowMediaCard)
         {

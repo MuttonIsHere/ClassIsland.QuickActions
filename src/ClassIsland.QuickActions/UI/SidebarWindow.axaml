@@ -91,7 +91,7 @@
 
     <!-- ═══ 面板 ═══ -->
     <Border x:Name="PanelRoot"
-            Width="264" Height="560"
+            Width="264" Height="620"
             HorizontalAlignment="Left" VerticalAlignment="Center"
             CornerRadius="16"
             ClipToBounds="True"
@@ -151,8 +151,29 @@
           <Border Grid.Row="1" Height="1" Background="#1AFFFFFF" Margin="0,12,0,10" />
 
           <!-- 三个大按钮（第一阶段占位） -->
+          <StackPanel Grid.Row="2" Spacing="0">
+          <!-- 模块四：课件续页 -->
+          <Border x:Name="SlideCard" IsVisible="False" Margin="0,0,0,8"
+                  Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1"
+                  CornerRadius="12" Padding="10,8">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel VerticalAlignment="Center" Spacing="2">
+                <TextBlock x:Name="SlideStatusText" Text="正在检测课件…" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="#EAF3FF" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                <TextBlock x:Name="SlideNameText" Text="" FontSize="10.5" Foreground="#8FA6BC"
+                           TextTrimming="CharacterEllipsis" MaxLines="1" />
+              </StackPanel>
+              <Border Grid.Column="1" x:Name="SlideResumeButton" Width="54" Height="36" CornerRadius="10"
+                      Background="#2A3D9BEA" Cursor="Hand" PointerPressed="OnSlideResumePressed"
+                      VerticalAlignment="Center" Margin="8,0,0,0" ToolTip.Tip="从上次停下的位置开始放映">
+                <Path Data="M8,5 L19,12 L8,19 Z" Fill="#EAF3FF" Stretch="Uniform" Width="13" Height="13"
+                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+            </Grid>
+          </Border>
+
           <!-- 模块三：媒体卡片（SMTC） -->
-          <Border x:Name="MediaCard" Grid.Row="2" IsVisible="False" Margin="0,0,0,10"
+          <Border x:Name="MediaCard" IsVisible="False" Margin="0,0,0,10"
                   Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1"
                   CornerRadius="12" Padding="10,9">
             <StackPanel Spacing="7">
@@ -197,7 +218,11 @@
             </StackPanel>
           </Border>
 
-          <ItemsControl Grid.Row="3" x:Name="ActionsHost" ItemsSource="{Binding Actions}" VerticalAlignment="Center">
+          </StackPanel>
+
+          <!-- 套一层滚动容器：以后再加模块按钮时只会滚动，不会把内容裁掉 -->
+          <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl x:Name="ActionsHost" ItemsSource="{Binding Actions}" VerticalAlignment="Center">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
                 <StackPanel Spacing="9" />
@@ -223,6 +248,7 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          </ScrollViewer>
 
           <TextBlock Grid.Row="4" x:Name="StatusText"
                      Text="系统控制 · 白板 · 媒体已就绪"
@@ -233,7 +259,7 @@
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10.5" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v0.4.0 · 正式版" FontSize="10" Foreground="#5F7488"
+            <TextBlock Grid.Column="2" Text="v0.5.0 · 模块四" FontSize="10" Foreground="#5F7488"
                        VerticalAlignment="Center" />
           </Grid>
         </Grid>

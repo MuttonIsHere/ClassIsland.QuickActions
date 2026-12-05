@@ -59,6 +59,7 @@ public partial class SidebarWindow : Window
     private readonly SystemControlService? _system;
     private readonly WhiteboardService? _whiteboard;
     private readonly MediaSessionService? _media;
+    private readonly Slides.SlideMonitor? _slides;
     private readonly DispatcherTimer? _systemStateTimer;
 
     private double _animationFrom;
@@ -77,14 +78,22 @@ public partial class SidebarWindow : Window
         Action? persist,
         SystemControlService? system = null,
         WhiteboardService? whiteboard = null,
-        MediaSessionService? media = null)
+        MediaSessionService? media = null,
+        Slides.SlideMonitor? slides = null)
     {
         _settings = settings;
         _persist = persist;
         _system = system;
         _whiteboard = whiteboard;
         _media = media;
+        _slides = slides;
         _settings.Normalize();
+
+        if (_slides is not null)
+        {
+            // 监听在后台线程轮询，这里统一编组回 UI 线程。
+            _slides.Changed += () => Dispatcher.UIThread.Post(UpdateSlideCard);
+        }
 
         if (_media is not null)
         {
@@ -835,6 +844,56 @@ public partial class SidebarWindow : Window
         // 按钮建好后立刻把真实状态刷上去（静音图标/文案不靠默认值）
         RefreshSystemState();
         UpdateMediaCard();
+        UpdateSlideCard();
+    }
+
+    // ── 模块四：课件续页 ──────────────────────────────────────────────────
+
+    private void UpdateSlideCard()
+    {
+        if (_slides is null || !_settings.EnableSlideResume)
+        {
+            SlideCard.IsVisible = false;
+            return;
+        }
+
+        SlideCard.IsVisible = true;
+        SlideStatusText.Text = _slides.StatusText;
+
+        var name = _slides.Snapshot?.FileName;
+        SlideNameText.Text = string.IsNullOrWhiteSpace(name) ? "等待课件打开" : name;
+        SlideResumeButton.Opacity = _slides.CanResume ? 1.0 : 0.35;
+    }
+
+    private void OnSlideResumePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e)) return;
+        e.Handled = true;
+
+        if (_slides is null)
+        {
+            StatusText.Text = "课件服务未就绪";
+            return;
+        }
+
+        if (!_slides.CanResume)
+        {
+            StatusText.Text = _slides.StatusText;
+            return;
+        }
+
+        StatusText.Text = "正在唤起课件…";
+
+        // COM 调用可能阻塞上百毫秒，放到线程池，别卡住面板。
+        _ = Task.Run(() =>
+        {
+            var message = _slides.Resume();
+            Dispatcher.UIThread.Post(() =>
+            {
+                StatusText.Text = message;
+                UpdateSlideCard();
+            });
+        });
     }
 
     // ── 模块三：媒体卡片 ──────────────────────────────────────────────────
