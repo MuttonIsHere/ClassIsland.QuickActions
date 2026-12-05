@@ -571,10 +571,10 @@ public sealed class MediaSessionService : IDisposable
             if (found != IntPtr.Zero)
             {
                 NativeMethods.SetForegroundWindow(found);
-                return "已唤起歌词窗口";
+                return "已把歌词窗口置顶";
             }
 
-            return "未检测到 MediaIsland 歌词窗口";
+            return "请先在 ClassIsland 中添加歌词组件";
         }
         catch (Exception ex)
         {

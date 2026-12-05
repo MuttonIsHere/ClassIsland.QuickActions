@@ -1320,6 +1320,31 @@ public partial class SidebarWindow : Window
         CoverPlaceholder.IsVisible = false;
     }
 
+    /// <summary>
+    /// 自检/截图用：把窗口自身渲染成 PNG（RenderTargetBitmap），完全不依赖屏幕 z-order。
+    /// 多 Topmost 窗口（PPT 放映 / WorkBuddy / 浏览器）抢前台时，外部抓屏会拍到别人，这个不会。
+    /// </summary>
+    public void SaveShot(string path)
+    {
+        try
+        {
+            var scale = RenderScaling > 0 ? RenderScaling : 1.0;
+            var pixelSize = new PixelSize(
+                Math.Max(1, (int)Math.Round(ClientSize.Width * scale)),
+                Math.Max(1, (int)Math.Round(ClientSize.Height * scale)));
+
+            using var rtb = new Avalonia.Media.Imaging.RenderTargetBitmap(
+                pixelSize, new Avalonia.Vector(96 * scale, 96 * scale));
+            rtb.Render(this);
+            rtb.Save(path);
+            PluginLog.Info($"侧边栏自渲染截图已保存：{path}");
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("侧边栏自渲染截图失败", ex);
+        }
+    }
+
     /// <summary>自检/截图用：设定进度条比例与时间文本。</summary>
     public void PreviewProgress(double ratio, string position, string duration)
     {
@@ -1683,7 +1708,6 @@ public partial class SidebarWindow : Window
             return;
         }
 
-        _progressDragging = false;
         e.Pointer.Capture(null);
         e.Handled = true;
 
@@ -1693,25 +1717,43 @@ public partial class SidebarWindow : Window
 
         if (_media is null || _media.Duration <= TimeSpan.Zero)
         {
+            _progressDragging = false;
             StatusText.Text = "暂无进度可跳转";
             return;
         }
 
         var target = TimeSpan.FromTicks((long)(_media.Duration.Ticks * ratio));
         MediaPositionText.Text = FormatTime(target);
-        _ = SeekAndReport(target);
+
+        // 关键修复「回弹」：_progressDragging 一直保持到 Seek 完成 + 播放器 Position 追上，
+        // 否则 500ms 的 timeline 定时器会拿旧位置把进度条弹回去。
+        _ = CommitSeekAsync(target, ratio);
     }
 
-    private async System.Threading.Tasks.Task SeekAndReport(TimeSpan target)
+    private async System.Threading.Tasks.Task CommitSeekAsync(TimeSpan target, double ratio)
     {
-        if (_media is null)
+        var ok = false;
+        try
         {
-            return;
-        }
+            if (_media is not null)
+            {
+                ok = await _media.SeekAsync(target);
+            }
 
-        var ok = await _media.SeekAsync(target);
-        Dispatcher.UIThread.Post(() =>
-            StatusText.Text = ok ? $"已跳到 {FormatTime(target)}" : "该播放器不支持拖拽跳转");
+            // 给播放器一点时间把 Position 追上来，避免下一帧读到旧值再次回弹。
+            await System.Threading.Tasks.Task.Delay(260);
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn("媒体：拖拽跳转异常：" + ex.Message);
+        }
+        finally
+        {
+            _progressDragging = false;
+            UpdateProgressVisual(ratio);
+            MediaPositionText.Text = FormatTime(target);
+            StatusText.Text = ok ? $"已跳到 {FormatTime(target)}" : "该播放器不支持拖拽跳转";
+        }
     }
 
     private void PreviewProgress(double x)
@@ -1726,23 +1768,9 @@ public partial class SidebarWindow : Window
         }
     }
 
-    // ── 音量 / 循环 / 歌词 / 启动音乐 ───────────────────────────────────────
+    // ── 循环 / 歌词 / 启动音乐 ───────────────────────────────────────────────
 
-    private void OnMediaVolumeUpPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (!IsPrimaryPress(e)) return;
-        e.Handled = true;
-        _media?.VolumeUp();
-        StatusText.Text = "音量 +（系统虚拟按键，不动 API）";
-    }
-
-    private void OnMediaVolumeDownPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (!IsPrimaryPress(e)) return;
-        e.Handled = true;
-        _media?.VolumeDown();
-        StatusText.Text = "音量 -（系统虚拟按键，不动 API）";
-    }
+    // 音量 +/- 按钮已在 v1.2.1 按反馈移除（交回系统键盘），服务层 VolumeUp/Down 保留但不接 UI。
 
     private void OnMediaRepeatPressed(object? sender, PointerPressedEventArgs e)
     {

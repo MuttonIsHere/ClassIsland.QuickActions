@@ -203,12 +203,12 @@
                   <StackPanel x:Name="GroupMediaBody" Spacing="7" Margin="0,8,0,0">
                     <Border x:Name="MediaCard" IsVisible="False"
                             Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1"
-                            CornerRadius="12" Padding="9,9">
-                      <StackPanel Spacing="7">
+                            CornerRadius="12" Padding="10,9">
+                      <StackPanel Spacing="8">
 
                         <!-- 封面 + 歌名/歌手（跑马灯） + 歌词 -->
                         <Grid ColumnDefinitions="Auto,*,Auto">
-                          <Border Width="50" Height="50" CornerRadius="8" ClipToBounds="True" Background="#1FFFFFFF">
+                          <Border Width="56" Height="56" CornerRadius="9" ClipToBounds="True" Background="#1FFFFFFF">
                             <Grid>
                               <Path x:Name="CoverPlaceholder"
                                     Data="M5,7 H19 V17 H5 Z M8,14 L11,10.5 L13.5,13.5 L15.5,11.5 L19,15"
@@ -230,26 +230,24 @@
                             </Canvas>
                           </StackPanel>
 
-                          <Border Grid.Column="2" x:Name="MediaLyricsButton" Width="30" Height="30" CornerRadius="8"
+                          <Border Grid.Column="2" x:Name="MediaLyricsButton" Height="26" Padding="9,0" CornerRadius="8"
                                   Background="#14FFFFFF" Cursor="Hand" VerticalAlignment="Center"
-                                  PointerPressed="OnMediaLyricsPressed" ToolTip.Tip="唤起歌词">
-                            <Path Data="M11,4 V15 A3,3 0 1 1 8,12 M11,4 L18,2 V12 A3,3 0 1 1 15,9"
-                                  Stroke="#BBD9FF" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
-                                  Stretch="Uniform" Width="15" Height="15"
-                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                  PointerPressed="OnMediaLyricsPressed" ToolTip.Tip="查看歌词">
+                            <TextBlock Text="歌词" FontSize="10.5" Foreground="#BBD9FF"
+                                       VerticalAlignment="Center" />
                           </Border>
                         </Grid>
 
-                        <!-- 进度条（触摸可拖拽） -->
-                        <StackPanel Spacing="2">
-                          <Canvas x:Name="MediaProgressCanvas" Height="14" Background="#1FFFFFFF"
+                        <!-- 进度条（触摸可拖拽，加高到 16 更容易摸到） -->
+                        <StackPanel Spacing="3">
+                          <Canvas x:Name="MediaProgressCanvas" Height="16" Background="#1FFFFFFF"
                                   Cursor="Hand"
                                   PointerPressed="OnProgressPressed"
                                   PointerMoved="OnProgressMoved"
                                   PointerReleased="OnProgressReleased">
-                            <Border x:Name="MediaProgressFill" Height="14" Width="0" CornerRadius="7"
+                            <Border x:Name="MediaProgressFill" Height="16" Width="0" CornerRadius="8"
                                     Background="#3D9BEA" Canvas.Left="0" Canvas.Top="0" />
-                            <Ellipse x:Name="MediaProgressThumb" Width="10" Height="10" Fill="#F5FAFF"
+                            <Ellipse x:Name="MediaProgressThumb" Width="12" Height="12" Fill="#F5FAFF"
                                      Canvas.Left="0" Canvas.Top="2" IsVisible="False" />
                           </Canvas>
                           <Grid ColumnDefinitions="Auto,*,Auto">
@@ -259,8 +257,8 @@
                           </Grid>
                         </StackPanel>
 
-                        <!-- 控制行：上一首/播放/下一首 | 音量-/音量+/循环 -->
-                        <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto">
+                        <!-- 控制行：上一首/播放/下一首 | 循环（音量交给系统键盘，不占空间） -->
+                        <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto">
                           <Border x:Name="MediaPrevButton" Width="44" Height="34" CornerRadius="9"
                                   Background="#14FFFFFF" Cursor="Hand" Margin="0,0,4,0"
                                   PointerPressed="OnMediaPreviousPressed" ToolTip.Tip="上一首">
@@ -289,21 +287,7 @@
                                   Width="15" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
                           </Border>
 
-                          <Border Grid.Column="4" x:Name="MediaVolumeDownButton" Width="32" Height="34"
-                                  CornerRadius="9" Background="#14FFFFFF" Cursor="Hand" Margin="0,0,4,0"
-                                  PointerPressed="OnMediaVolumeDownPressed" ToolTip.Tip="音量 -">
-                            <Path Data="M10,5 L6,9 H3.5 V15 H6 L10,19 Z M3,12 H6" Stroke="#CFE3F5"
-                                  StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform"
-                                  Width="15" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                          </Border>
-                          <Border Grid.Column="5" x:Name="MediaVolumeUpButton" Width="32" Height="34"
-                                  CornerRadius="9" Background="#14FFFFFF" Cursor="Hand" Margin="0,0,4,0"
-                                  PointerPressed="OnMediaVolumeUpPressed" ToolTip.Tip="音量 +">
-                            <Path Data="M10,5 L6,9 H3.5 V15 H6 L10,19 Z M4,12 H8 M6,10 V14" Stroke="#CFE3F5"
-                                  StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform"
-                                  Width="15" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                          </Border>
-                          <Border Grid.Column="6" x:Name="MediaRepeatButton" Width="32" Height="34" CornerRadius="9"
+                          <Border Grid.Column="4" x:Name="MediaRepeatButton" Width="32" Height="34" CornerRadius="9"
                                   Background="#14FFFFFF" Cursor="Hand"
                                   PointerPressed="OnMediaRepeatPressed" ToolTip.Tip="循环模式">
                             <Grid>
@@ -479,7 +463,7 @@
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v1.2.0" FontSize="10" Foreground="#5F7488"
+            <TextBlock Grid.Column="2" Text="v1.2.1" FontSize="10" Foreground="#5F7488"
                        VerticalAlignment="Center" />
           </Grid>
         </Grid>

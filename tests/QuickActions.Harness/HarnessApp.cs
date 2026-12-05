@@ -821,6 +821,14 @@ internal sealed class HarnessApp : Application
 
             DispatcherTimer.RunOnce(() =>
             {
+                // 自渲染截图：绕开「PPT/WorkBuddy 抢前台」的 z-order 问题。
+                var shot = @"C:\Users\36896\WorkBuddy\2026-12-04-22-18-25\QuickActions\artifacts\sidebar-media-render.png";
+                sidebar.SaveShot(shot);
+                HarnessLog.Write("media card render saved: " + shot);
+            }, TimeSpan.FromMilliseconds(1600));
+
+            DispatcherTimer.RunOnce(() =>
+            {
                 HarnessLog.Write("media card preview ready");
                 ShutdownApp();
             }, TimeSpan.FromMilliseconds(options.ShowWhiteboardMs > 0 ? options.ShowWhiteboardMs : 9000));
