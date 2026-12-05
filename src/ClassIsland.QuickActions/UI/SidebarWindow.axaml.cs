@@ -72,6 +72,15 @@ public partial class SidebarWindow : Window
     private readonly ScreenshotService? _screenshot;
     private readonly LessonHookService? _lessonHook;
     private readonly DispatcherTimer? _systemStateTimer;
+    private readonly DispatcherTimer? _mediaTimelineTimer;
+    private readonly DispatcherTimer _marqueeTimer;
+    private readonly TranslateTransform _titleShift = new();
+    private readonly TranslateTransform _artistShift = new();
+    private Color _lastAccent = Color.Parse("#3D9BEA");
+
+    private bool _progressDragging;
+    private double _titleOffset;
+    private double _artistOffset;
 
     private bool _mediaCollapsed;
     private bool _teachingCollapsed;
@@ -161,6 +170,21 @@ public partial class SidebarWindow : Window
             _systemStateTimer.Tick += (_, _) => RefreshSystemState();
         }
 
+        _marqueeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        _marqueeTimer.Tick += (_, _) => OnMarqueeTick();
+
+        // 跑马灯的平移变换在代码里挂：XAML 里给 Transform 命名不会生成字段。
+        MediaTitleText.RenderTransform = _titleShift;
+        MediaTitleText.RenderTransformOrigin = RelativePoint.TopLeft;
+        MediaArtistText.RenderTransform = _artistShift;
+        MediaArtistText.RenderTransformOrigin = RelativePoint.TopLeft;
+
+        if (_media is not null)
+        {
+            _mediaTimelineTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            _mediaTimelineTimer.Tick += (_, _) => OnTimelineTick();
+        }
+
         ApplyEdge();
         ApplyGeometry(expanded: false);
 
@@ -216,6 +240,8 @@ public partial class SidebarWindow : Window
             Screens.Changed -= OnScreensChanged;
             _outsideClickHook.Dispose();
             _animationTimer.Stop();
+            _mediaTimelineTimer?.Stop();
+            _marqueeTimer.Stop();
         }
         catch (Exception ex)
         {
@@ -269,6 +295,9 @@ public partial class SidebarWindow : Window
         // 每次展开主动拉一次 SMTC 会话（事件可能早已过期，主动请求最可靠）。
         _ = _media?.RefreshAsync();
 
+        _mediaTimelineTimer?.Start();
+        _marqueeTimer.Start();
+
         UpdateChrome();
         PluginLog.Info("面板展开");
     }
@@ -300,6 +329,8 @@ public partial class SidebarWindow : Window
         }
 
         _systemStateTimer?.Stop();
+        _mediaTimelineTimer?.Stop();
+        _marqueeTimer.Stop();
 
         UpdateChrome();
         PluginLog.Info("面板收起");
@@ -1276,6 +1307,27 @@ public partial class SidebarWindow : Window
 
     // ── 模块三：媒体卡片 ──────────────────────────────────────────────────
 
+    /// <summary>自检/截图用：把封面显示出来。</summary>
+    public void PreviewCover(Avalonia.Media.Imaging.Bitmap? cover)
+    {
+        if (cover is null)
+        {
+            return;
+        }
+
+        CoverImage.Source = cover;
+        CoverImage.IsVisible = true;
+        CoverPlaceholder.IsVisible = false;
+    }
+
+    /// <summary>自检/截图用：设定进度条比例与时间文本。</summary>
+    public void PreviewProgress(double ratio, string position, string duration)
+    {
+        UpdateProgressVisual(ratio);
+        MediaPositionText.Text = position;
+        MediaDurationText.Text = duration;
+    }
+
     /// <summary>
     /// 自检/截图用：在没有真实播放会话时，把媒体卡片按给定内容渲染出来。
     /// 只影响显示，不参与任何业务判断。
@@ -1418,24 +1470,163 @@ public partial class SidebarWindow : Window
 
         MediaCard.IsVisible = true;
 
+        var hasSession = _media.HasSession;
         var hasTitle = !string.IsNullOrWhiteSpace(_media.Title);
-        MediaTitleText.Text = hasTitle
-            ? _media.Title
-            : _media.HasSession ? "未知曲目" : "暂未检测到媒体";
 
-        MediaArtistText.Text = string.IsNullOrWhiteSpace(_media.Artist)
-            ? _media.StatusText
-            : $"{_media.Artist} · {_media.StatusText}";
+        MediaTitleText.Text = hasTitle ? _media.Title : (hasSession ? "未知曲目" : "暂无播放");
+        MediaArtistText.Text = hasSession
+            ? (string.IsNullOrWhiteSpace(_media.Artist) ? _media.StatusText : _media.Artist)
+            : "点下方按钮启动音乐软件";
 
+        // 封面：有就显示，没有用占位图
+        var cover = _media.Thumbnail;
+        if (cover is not null)
+        {
+            CoverImage.Source = cover;
+            CoverImage.IsVisible = true;
+            CoverPlaceholder.IsVisible = false;
+        }
+        else
+        {
+            CoverImage.Source = null;
+            CoverImage.IsVisible = false;
+            CoverPlaceholder.IsVisible = true;
+        }
+
+        // 氛围光跟随封面主色调
+        var accent = _media.AccentColor;
+        if (accent != _lastAccent)
+        {
+            _lastAccent = accent;
+            AmbientGlow.Background = BuildAmbientBrush(accent);
+        }
+
+        // 播放/暂停图标
         var playing = _media.IsPlaying;
         MediaPlayIcon.IsVisible = !playing;
         MediaPauseIcon.IsVisible = playing;
 
-        // 没会话时按钮变暗（仍然可点，点了会记一条"没有会话"的日志）
-        var dim = _media.HasSession;
-        MediaPrevButton.Opacity = dim ? 1.0 : 0.4;
-        MediaNextButton.Opacity = dim ? 1.0 : 0.4;
-        MediaPlayButton.Opacity = dim ? 1.0 : 0.4;
+        // 循环模式：开启时高亮，单曲循环额外显示「1」
+        RepeatIcon.Stroke = _media.IsRepeatOn ? Brush.Parse("#FFD66B") : Brush.Parse("#9FB4C9");
+        RepeatOneMark.IsVisible = _media.IsRepeatTrack;
+        MediaRepeatButton.Background = _media.IsRepeatOn
+            ? Brush.Parse("#2AF0B83C")
+            : Brush.Parse("#14FFFFFF");
+
+        // 进度（拖拽中不用后台值覆盖用户的手）
+        if (!_progressDragging)
+        {
+            UpdateProgressVisual(_media.ProgressRatio);
+            MediaPositionText.Text = FormatTime(_media.Position);
+            MediaDurationText.Text = FormatTime(_media.Duration);
+        }
+
+        // 无会话：显示「启动音乐软件」
+        MediaLaunchPanel.IsVisible = !hasSession;
+
+        var dim = hasSession ? 1.0 : 0.4;
+        MediaPrevButton.Opacity = dim;
+        MediaNextButton.Opacity = dim;
+        MediaPlayButton.Opacity = dim;
+
+        ApplyGroupVisibility();
+    }
+
+    private void OnTimelineTick()
+    {
+        if (_media is null || !_media.HasSession)
+        {
+            return;
+        }
+
+        _media.RefreshTimeline();
+        if (_progressDragging)
+        {
+            return;
+        }
+
+        UpdateProgressVisual(_media.ProgressRatio);
+        MediaPositionText.Text = FormatTime(_media.Position);
+        MediaDurationText.Text = FormatTime(_media.Duration);
+    }
+
+    private void UpdateProgressVisual(double ratio)
+    {
+        var width = MediaProgressCanvas.Bounds.Width;
+        if (width <= 1)
+        {
+            return;
+        }
+
+        var fill = Math.Clamp(ratio, 0, 1) * width;
+        MediaProgressFill.Width = fill;
+
+        if (fill > 1)
+        {
+            MediaProgressThumb.IsVisible = true;
+            Canvas.SetLeft(MediaProgressThumb, Math.Clamp(fill - 5, 0, Math.Max(0, width - 10)));
+        }
+        else
+        {
+            MediaProgressThumb.IsVisible = false;
+        }
+    }
+
+    private static string FormatTime(TimeSpan t)
+    {
+        if (t <= TimeSpan.Zero)
+        {
+            return "0:00";
+        }
+
+        return t.TotalHours >= 1
+            ? $"{(int)t.TotalHours}:{t.Minutes:D2}:{t.Seconds:D2}"
+            : $"{t.Minutes}:{t.Seconds:D2}";
+    }
+
+    // ── 跑马灯 ──────────────────────────────────────────────────────────────
+
+    private void OnMarqueeTick()
+    {
+        ScrollText(MediaTitleText, MediaTitleCanvas, _titleShift, ref _titleOffset);
+        ScrollText(MediaArtistText, MediaArtistCanvas, _artistShift, ref _artistOffset);
+    }
+
+    /// <summary>按封面主色调重建顶部氛围光画刷。</summary>
+    private static RadialGradientBrush BuildAmbientBrush(Color accent)
+    {
+        var brush = new RadialGradientBrush
+        {
+            Center = new RelativePoint(0.12, 0.04, RelativeUnit.Relative),
+            GradientOrigin = new RelativePoint(0.12, 0.04, RelativeUnit.Relative),
+            RadiusX = new RelativeScalar(0.85, RelativeUnit.Relative),
+            RadiusY = new RelativeScalar(0.6, RelativeUnit.Relative),
+        };
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x4A, accent.R, accent.G, accent.B), 0));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, accent.R, accent.G, accent.B), 1));
+        return brush;
+    }
+
+    /// <summary>文字比可视区宽时向左滚动，滚完回到起点（留一小段间隔）。</summary>
+    private static void ScrollText(TextBlock text, Canvas canvas, TranslateTransform shift, ref double offset)
+    {
+        var textWidth = text.Bounds.Width;
+        var viewWidth = canvas.Bounds.Width;
+
+        if (textWidth <= viewWidth + 1 || viewWidth <= 0)
+        {
+            offset = 0;
+            shift.X = 0;
+            return;
+        }
+
+        offset -= 0.7;
+        if (offset < -(textWidth + 16))
+        {
+            offset = viewWidth * 0.1;
+        }
+
+        shift.X = offset;
     }
 
     private void OnMediaPreviousPressed(object? sender, PointerPressedEventArgs e)
@@ -1457,5 +1648,129 @@ public partial class SidebarWindow : Window
         if (!IsPrimaryPress(e)) return;
         e.Handled = true;
         _media?.Next();
+    }
+
+    // ── 进度条拖拽 ─────────────────────────────────────────────────────────
+
+    private void OnProgressPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        _progressDragging = true;
+        e.Pointer.Capture(MediaProgressCanvas);
+        PreviewProgress(e.GetPosition(MediaProgressCanvas).X);
+    }
+
+    private void OnProgressMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_progressDragging)
+        {
+            return;
+        }
+
+        PreviewProgress(e.GetPosition(MediaProgressCanvas).X);
+        e.Handled = true;
+    }
+
+    private void OnProgressReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!_progressDragging)
+        {
+            return;
+        }
+
+        _progressDragging = false;
+        e.Pointer.Capture(null);
+        e.Handled = true;
+
+        var width = Math.Max(1, MediaProgressCanvas.Bounds.Width);
+        var ratio = Math.Clamp(e.GetPosition(MediaProgressCanvas).X / width, 0, 1);
+        UpdateProgressVisual(ratio);
+
+        if (_media is null || _media.Duration <= TimeSpan.Zero)
+        {
+            StatusText.Text = "暂无进度可跳转";
+            return;
+        }
+
+        var target = TimeSpan.FromTicks((long)(_media.Duration.Ticks * ratio));
+        MediaPositionText.Text = FormatTime(target);
+        _ = SeekAndReport(target);
+    }
+
+    private async System.Threading.Tasks.Task SeekAndReport(TimeSpan target)
+    {
+        if (_media is null)
+        {
+            return;
+        }
+
+        var ok = await _media.SeekAsync(target);
+        Dispatcher.UIThread.Post(() =>
+            StatusText.Text = ok ? $"已跳到 {FormatTime(target)}" : "该播放器不支持拖拽跳转");
+    }
+
+    private void PreviewProgress(double x)
+    {
+        var width = Math.Max(1, MediaProgressCanvas.Bounds.Width);
+        var ratio = Math.Clamp(x / width, 0, 1);
+        UpdateProgressVisual(ratio);
+
+        if (_media is not null && _media.Duration > TimeSpan.Zero)
+        {
+            MediaPositionText.Text = FormatTime(TimeSpan.FromTicks((long)(_media.Duration.Ticks * ratio)));
+        }
+    }
+
+    // ── 音量 / 循环 / 歌词 / 启动音乐 ───────────────────────────────────────
+
+    private void OnMediaVolumeUpPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e)) return;
+        e.Handled = true;
+        _media?.VolumeUp();
+        StatusText.Text = "音量 +（系统虚拟按键，不动 API）";
+    }
+
+    private void OnMediaVolumeDownPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e)) return;
+        e.Handled = true;
+        _media?.VolumeDown();
+        StatusText.Text = "音量 -（系统虚拟按键，不动 API）";
+    }
+
+    private void OnMediaRepeatPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e)) return;
+        e.Handled = true;
+        _media?.CycleRepeat();
+        StatusText.Text = "已切换循环模式（列表 ↔ 单曲）";
+        DispatcherTimer.RunOnce(UpdateMediaCard, TimeSpan.FromMilliseconds(260));
+    }
+
+    private void OnMediaLyricsPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e)) return;
+        e.Handled = true;
+        StatusText.Text = MediaSessionService.TryActivateLyrics();
+    }
+
+    private void OnLaunchNeteasePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e)) return;
+        e.Handled = true;
+        StatusText.Text = MediaSessionService.LaunchMusicApp("netease");
+    }
+
+    private void OnLaunchQQPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e)) return;
+        e.Handled = true;
+        StatusText.Text = MediaSessionService.LaunchMusicApp("qqmusic");
     }
 }

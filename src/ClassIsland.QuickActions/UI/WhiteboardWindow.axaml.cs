@@ -374,14 +374,26 @@ public partial class WhiteboardWindow : Window
         if (tool is InkTool.Eraser or InkTool.SlideEraser)
         {
             var isDoubleTap = now - _lastTapMs < 450
-                              && Math.Abs(point.X - _lastTapPoint.X) < 14
-                              && Math.Abs(point.Y - _lastTapPoint.Y) < 14;
+                              && Math.Abs(point.X - _lastTapPoint.X) < 18
+                              && Math.Abs(point.Y - _lastTapPoint.Y) < 18;
 
             if (isDoubleTap)
             {
-                Surface.SetTool(tool == InkTool.SlideEraser ? InkTool.Eraser : InkTool.SlideEraser);
+                // 双击切换「普通橡皮 ↔ 滑动清除」。
+                var next = tool == InkTool.SlideEraser ? InkTool.Eraser : InkTool.SlideEraser;
+                Surface.SetTool(next);
                 _lastTapMs = 0;
                 ApplyVisualState();
+
+                // 关键修复：切换后立刻进入拖动擦除状态（设 _strokeActive + 捕获指针）。
+                // 旧代码这里直接 return，_strokeActive 仍是 false —— 第二下按住一划，
+                // PointerMoved 里 `if (!_strokeActive) return` 把滑动整个挡掉，
+                // 这就是「双击进滑动模式后怎么划都擦不掉」的根因。
+                _lastPoint = point;
+                _strokeActive = true;
+                e.Pointer.Capture(Surface);
+                _pointerCaptured = true;
+
                 e.Handled = true;
                 return;
             }
@@ -389,7 +401,7 @@ public partial class WhiteboardWindow : Window
             _lastTapMs = now;
             _lastTapPoint = point;
 
-            // 统一：按下即擦除当前点（20px 圆），并进入拖动连续擦除——不再有「点按清除」。
+            // 按下即擦除当前点（24px 圆），并进入拖动连续擦除。
             _lastPoint = point;
             _strokeActive = true;
             e.Pointer.Capture(Surface);
@@ -438,6 +450,8 @@ public partial class WhiteboardWindow : Window
 
         if (tool is InkTool.Eraser or InkTool.SlideEraser)
         {
+            Surface.UpdateCursor(point, visible: true);
+
             if (Math.Abs(point.X - _lastPoint.X) + Math.Abs(point.Y - _lastPoint.Y) > 0.01)
             {
                 Surface.EraseAlong(_lastPoint, point);
@@ -630,6 +644,9 @@ public partial class WhiteboardWindow : Window
             return;
         }
 
+        // 互斥状态机：点笔型 = 强制切回「画笔」+ 对应笔型。
+        // 之前只改 _style、不动 Tool，若当前卡在橡皮/图形上就会「点了荧光笔还是橡皮」。
+        SetTool(InkTool.Pen);
         SetStyle(tag switch
         {
             "highlighter" => InkStyle.Highlighter,
@@ -663,8 +680,10 @@ public partial class WhiteboardWindow : Window
             _ => InkTool.Line,
         };
 
-        // 再点一次同一个图形按钮 → 回到画笔（避免卡在图形模式）
-        SetTool(Surface.Tool == tool ? InkTool.Pen : tool);
+        // 互斥状态机：点哪个图形就切哪个（不再 toggle）。切图形时把笔型拉回普通，
+        // 免得「粉笔 + 矩形」这种组合让描边颜色看着奇怪；想回画笔点普通笔/荧光笔/粉笔即可。
+        SetTool(tool);
+        SetStyle(InkStyle.Normal);
     }
 
     private void OnUndoPressed(object? sender, PointerPressedEventArgs e)
@@ -684,8 +703,9 @@ public partial class WhiteboardWindow : Window
     private void OnEraserPressed(object? sender, PointerPressedEventArgs e)
     {
         e.Handled = true;
-        Surface.SetTool(Surface.Tool is InkTool.Eraser or InkTool.SlideEraser ? InkTool.Pen : InkTool.Eraser);
-        ApplyVisualState();
+        // 互斥状态机：点橡皮就是橡皮（画布内双击仍可切「滑动清除」），不再 toggle 回画笔。
+        SetTool(InkTool.Eraser);
+        SetStyle(InkStyle.Normal);
     }
 
     private void OnClearPressed(object? sender, PointerPressedEventArgs e)

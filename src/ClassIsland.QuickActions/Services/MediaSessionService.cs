@@ -15,10 +15,18 @@
 // Microsoft.Windows.SDK.NET.dll 与 WinRT.Runtime.dll（构建输出里已有，会被打进 cipx）。
 
 using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using ClassIsland.QuickActions.Logging;
+using ClassIsland.QuickActions.Platform;
+using Windows.Media;
 using Windows.Media.Control;
+using Windows.Storage.Streams;
 
 namespace ClassIsland.QuickActions.Services;
 
@@ -29,6 +37,14 @@ public sealed class MediaSessionService : IDisposable
 
     private bool _initialized;
     private bool _disposed;
+
+    // ── 封面 / 时间轴 / 循环 ──
+    private Bitmap? _thumbnail;
+    private string _thumbnailKey = string.Empty;
+    private Color _accentColor = Color.Parse("#3D9BEA");
+    private TimeSpan _position;
+    private TimeSpan _duration;
+    private MediaPlaybackAutoRepeatMode _repeatMode = MediaPlaybackAutoRepeatMode.None;
 
     /// <summary>状态有任何变化（换歌 / 播放暂停 / 换会话）时触发，可能来自任意线程。</summary>
     public event Action? StateChanged;
@@ -42,6 +58,26 @@ public sealed class MediaSessionService : IDisposable
     public string Artist { get; private set; } = string.Empty;
 
     public bool IsPlaying { get; private set; }
+
+    /// <summary>专辑封面（解码后的 Avalonia Bitmap，按「歌名|歌手」缓存，换歌才重新解码）。</summary>
+    public Bitmap? Thumbnail => _thumbnail;
+
+    /// <summary>封面主色调（用于侧边栏氛围光）。没有封面时回落到默认蓝。</summary>
+    public Color AccentColor => _accentColor;
+
+    public TimeSpan Position => _position;
+
+    public TimeSpan Duration => _duration;
+
+    public double ProgressRatio => _duration.TotalSeconds > 0
+        ? Math.Clamp(_position.TotalSeconds / _duration.TotalSeconds, 0, 1)
+        : 0;
+
+    public MediaPlaybackAutoRepeatMode RepeatMode => _repeatMode;
+
+    public bool IsRepeatOn => _repeatMode != MediaPlaybackAutoRepeatMode.None;
+
+    public bool IsRepeatTrack => _repeatMode == MediaPlaybackAutoRepeatMode.Track;
 
     /// <summary>界面文案：读不到会话时一律「暂未检测到媒体」，不报错、不吓人。</summary>
     public string StatusText => !IsAvailable || !HasSession
@@ -157,6 +193,10 @@ public sealed class MediaSessionService : IDisposable
             Title = string.Empty;
             Artist = string.Empty;
             IsPlaying = false;
+            ResetThumbnail();
+            _position = TimeSpan.Zero;
+            _duration = TimeSpan.Zero;
+            _repeatMode = MediaPlaybackAutoRepeatMode.None;
             RaiseStateChanged();
             return;
         }
@@ -215,6 +255,7 @@ public sealed class MediaSessionService : IDisposable
             var props = await session.TryGetMediaPropertiesAsync();
             Title = props?.Title ?? string.Empty;
             Artist = props?.Artist ?? string.Empty;
+            await LoadThumbnailAsync(props?.Thumbnail);
             RaiseStateChanged();
         }
         catch (Exception ex)
@@ -231,11 +272,313 @@ public sealed class MediaSessionService : IDisposable
             var info = _session?.GetPlaybackInfo();
             IsPlaying = info?.PlaybackStatus
                 == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+
+            if (info?.AutoRepeatMode is { } repeat)
+            {
+                _repeatMode = repeat;
+            }
         }
         catch (Exception ex)
         {
             IsPlaying = false;
             PluginLog.Warn("媒体控制：读取播放状态失败：" + ex.Message);
+        }
+    }
+
+    // ── 封面 ────────────────────────────────────────────────────────────────
+
+    /// <summary>加载专辑封面并按「歌名|歌手」缓存 —— 同一首歌重复触发事件时不再重复解码。</summary>
+    private async Task LoadThumbnailAsync(IRandomAccessStreamReference? reference)
+    {
+        if (reference is null)
+        {
+            ResetThumbnail();
+            return;
+        }
+
+        var key = $"{Title}|{Artist}";
+        if (_thumbnail is not null && key == _thumbnailKey)
+        {
+            return;
+        }
+
+        try
+        {
+            using var ras = await reference.OpenReadAsync();
+            using var stream = ras.AsStreamForRead();
+            var bitmap = new Bitmap(stream);
+            _thumbnail = bitmap;
+            _thumbnailKey = key;
+            _accentColor = DominantColor(bitmap);
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn("媒体控制：读取专辑封面失败（忽略）：" + ex.Message);
+            ResetThumbnail();
+        }
+    }
+
+    private void ResetThumbnail()
+    {
+        try
+        {
+            _thumbnail?.Dispose();
+        }
+        catch
+        {
+            // 忽略
+        }
+
+        _thumbnail = null;
+        _thumbnailKey = string.Empty;
+        _accentColor = Color.Parse("#3D9BEA");
+    }
+
+    /// <summary>从封面采样主色调（跳步采样求平均，饱和度过低的像素跳过）。</summary>
+    private static Color DominantColor(Bitmap bitmap)
+    {
+        try
+        {
+            var size = bitmap.PixelSize;
+            if (size.Width <= 0 || size.Height <= 0)
+            {
+                return Color.Parse("#3D9BEA");
+            }
+
+            var stride = size.Width * 4;
+            var buffer = new byte[stride * size.Height];
+            var handle = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+            try
+            {
+                bitmap.CopyPixels(new Avalonia.PixelRect(0, 0, size.Width, size.Height),
+                    handle.AddrOfPinnedObject(), buffer.Length, stride);
+            }
+            finally
+            {
+                handle.Free();
+            }
+
+            long sumR = 0, sumG = 0, sumB = 0;
+            var count = 0;
+            var stepX = Math.Max(1, size.Width / 16);
+            var stepY = Math.Max(1, size.Height / 16);
+            for (var y = 0; y < size.Height; y += stepY)
+            {
+                for (var x = 0; x < size.Width; x += stepX)
+                {
+                    var i = y * stride + x * 4; // BGRA
+                    var b = buffer[i];
+                    var g = buffer[i + 1];
+                    var r = buffer[i + 2];
+                    var a = buffer[i + 3];
+                    if (a < 40)
+                    {
+                        continue;
+                    }
+
+                    sumR += r;
+                    sumG += g;
+                    sumB += b;
+                    count++;
+                }
+            }
+
+            if (count == 0)
+            {
+                return Color.Parse("#3D9BEA");
+            }
+
+            var cr = (byte)(sumR / count);
+            var cg = (byte)(sumG / count);
+            var cb = (byte)(sumB / count);
+
+            // 太灰/太暗的封面给一点色彩兜底，否则氛围光看起来像脏灰。
+            var max = Math.Max(cr, Math.Max(cg, cb));
+            var min = Math.Min(cr, Math.Min(cg, cb));
+            if (max - min < 24 || max < 40)
+            {
+                return Color.Parse("#3D9BEA");
+            }
+
+            return Color.FromArgb(255, cr, cg, cb);
+        }
+        catch
+        {
+            return Color.Parse("#3D9BEA");
+        }
+    }
+
+    // ── 时间轴 ──────────────────────────────────────────────────────────────
+
+    /// <summary>刷新播放进度（进度条定时器调用，只读、很便宜）。</summary>
+    public void RefreshTimeline()
+    {
+        var session = _session;
+        if (session is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var timeline = session.GetTimelineProperties();
+            _position = timeline.Position;
+            var total = timeline.EndTime - timeline.StartTime;
+            _duration = total > TimeSpan.Zero ? total : timeline.EndTime;
+        }
+        catch
+        {
+            // 某些播放器不提供时间轴，保持旧值即可。
+        }
+    }
+
+    /// <summary>拖拽进度条后跳转（TryChangePlaybackPositionAsync，参数是 100ns tick）。</summary>
+    public Task<bool> SeekAsync(TimeSpan position)
+    {
+        var session = _session;
+        if (session is null)
+        {
+            return Task.FromResult(false);
+        }
+
+        var ticks = Math.Max(0, position.Ticks);
+        return Task.Run(async () =>
+        {
+            try
+            {
+                var ok = await session.TryChangePlaybackPositionAsync(ticks);
+                if (ok)
+                {
+                    _position = position;
+                    RaiseStateChanged();
+                }
+
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Warn("媒体控制：跳转进度失败：" + ex.Message);
+                return false;
+            }
+        });
+    }
+
+    /// <summary>切换循环模式：列表循环 ↔ 单曲循环。</summary>
+    public void CycleRepeat()
+    {
+        var session = _session;
+        if (session is null)
+        {
+            return;
+        }
+
+        var next = _repeatMode == MediaPlaybackAutoRepeatMode.List
+            ? MediaPlaybackAutoRepeatMode.Track
+            : MediaPlaybackAutoRepeatMode.List;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var ok = await session.TryChangeAutoRepeatModeAsync(next);
+                if (ok)
+                {
+                    _repeatMode = next;
+                    RaiseStateChanged();
+                }
+                else
+                {
+                    PluginLog.Warn("媒体控制：播放器拒绝了循环模式切换");
+                }
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Warn("媒体控制：切换循环模式失败：" + ex.Message);
+            }
+        });
+    }
+
+    // ── 音量（虚拟按键，绝不动 API）──────────────────────────────────────────
+
+    public void VolumeUp() => NativeMethods.TapKey(NativeMethods.VK_VOLUME_UP);
+
+    public void VolumeDown() => NativeMethods.TapKey(NativeMethods.VK_VOLUME_DOWN);
+
+    // ── 启动音乐软件 / 唤起歌词 ─────────────────────────────────────────────
+
+    /// <summary>无播放时一键启动音乐软件。kind = "netease" / "qqmusic"。</summary>
+    public static string LaunchMusicApp(string kind)
+    {
+        try
+        {
+            var paths = kind == "netease"
+                ? new[]
+                {
+                    @"C:\Program Files (x86)\Netease\CloudMusic\cloudmusic.exe",
+                    @"C:\Program Files\Netease\CloudMusic\cloudmusic.exe",
+                    @"C:\Program Files (x86)\Netease\CloudMusic\CloudMusic.exe",
+                }
+                : new[]
+                {
+                    @"C:\Program Files (x86)\Tencent\QQMusic\QQMusic.exe",
+                    @"C:\Program Files\Tencent\QQMusic\QQMusic.exe",
+                };
+
+            foreach (var path in paths)
+            {
+                if (File.Exists(path))
+                {
+                    Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                    return kind == "netease" ? "正在启动网易云音乐…" : "正在启动 QQ 音乐…";
+                }
+            }
+
+            // 没有固定路径就试 URI scheme（装到别处的也能拉起来）。
+            var uri = kind == "netease" ? "orpheus://" : "qqmusic://";
+            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+            return kind == "netease" ? "正在唤起网易云音乐…" : "正在唤起 QQ 音乐…";
+        }
+        catch (Exception ex)
+        {
+            return "启动失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>尝试激活 MediaIsland 的歌词窗口（有的话）。</summary>
+    public static string TryActivateLyrics()
+    {
+        try
+        {
+            IntPtr found = IntPtr.Zero;
+            NativeMethods.EnumWindows((hWnd, _) =>
+            {
+                if (!NativeMethods.IsWindowVisible(hWnd))
+                {
+                    return true;
+                }
+
+                var title = NativeMethods.GetWindowTitle(hWnd);
+                if (title.Contains("MediaIsland", StringComparison.OrdinalIgnoreCase)
+                    || title.Contains("歌词", StringComparison.Ordinal))
+                {
+                    found = hWnd;
+                    return false;
+                }
+
+                return true;
+            }, IntPtr.Zero);
+
+            if (found != IntPtr.Zero)
+            {
+                NativeMethods.SetForegroundWindow(found);
+                return "已唤起歌词窗口";
+            }
+
+            return "未检测到 MediaIsland 歌词窗口";
+        }
+        catch (Exception ex)
+        {
+            return "唤起歌词失败：" + ex.Message;
         }
     }
 

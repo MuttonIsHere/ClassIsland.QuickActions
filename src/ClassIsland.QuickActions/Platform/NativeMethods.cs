@@ -32,9 +32,13 @@ internal static class NativeMethods
 
     public const int VK_CONTROL = 0x11;
     public const int VK_VOLUME_MUTE = 0xAD;
+    public const int VK_VOLUME_DOWN = 0xAE;
+    public const int VK_VOLUME_UP = 0xAF;
     public const int VK_MENU = 0x12;
     public const int VK_LWIN = 0x5B;
     public const int VK_RWIN = 0x5C;
+
+    public const uint KEYEVENTF_KEYUP = 0x0002;
 
     public const int WM_LBUTTONDOWN = 0x0201;
     public const int WM_RBUTTONDOWN = 0x0204;
@@ -86,6 +90,10 @@ internal static class NativeMethods
     public static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
 
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
@@ -117,6 +125,20 @@ internal static class NativeMethods
     // 虚拟按键（keybd_event 已废弃但兼容性最好；SendInput 结构体太大，这里不值得）。
     [DllImport("user32.dll")]
     public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
+    /// <summary>按一下并抬起某个虚拟键（音量 +/- 等）。</summary>
+    public static void TapKey(int vk)
+    {
+        try
+        {
+            keybd_event((byte)vk, 0, 0, UIntPtr.Zero);
+            keybd_event((byte)vk, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+        }
+        catch
+        {
+            // 虚拟按键失败忽略。
+        }
+    }
 
     // 播放系统提示音（倒计时到点用）。uType 传 0xFFFFFFFF 播放默认音。
     [DllImport("user32.dll")]

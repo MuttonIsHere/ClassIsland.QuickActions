@@ -452,6 +452,37 @@ internal sealed class HarnessApp : Application
         await System.Threading.Tasks.Task.Delay(150);
         HarnessLog.Write($"B3 重做一次后={window.Canvas.ItemCount}（期望 3）");
 
+        // ── 测试 F：双击橡皮进滑动清除 → 拖动必须能擦（用户报的 bug 路径）──
+        // 先用普通笔在空白区画一笔，再切橡皮、双击切滑动、划过去擦除。
+        window.SetTool(ClassIsland.QuickActions.UI.InkTool.Pen);
+        window.SetStyle(ClassIsland.QuickActions.UI.InkStyle.Normal);
+        await System.Threading.Tasks.Task.Run(() =>
+            ClassIsland.QuickActions.Platform.SyntheticKeys.SendDrag(1250, 700, 1600, 760, 20, 10));
+        await System.Threading.Tasks.Task.Delay(300);
+        var beforeF = window.Canvas.ItemCount;
+
+        window.SetTool(ClassIsland.QuickActions.UI.InkTool.Eraser);
+
+        // 在空白处快速双击，切到「滑动清除」
+        await System.Threading.Tasks.Task.Run(() =>
+        {
+            ClassIsland.QuickActions.Platform.SyntheticKeys.SendClick(1500, 400);
+            System.Threading.Thread.Sleep(120);
+            ClassIsland.QuickActions.Platform.SyntheticKeys.SendClick(1500, 400);
+        });
+        await System.Threading.Tasks.Task.Delay(350);
+        var toolF = window.Canvas.Tool;
+
+        // 手指划过刚画的那一笔，必须整条擦掉
+        await System.Threading.Tasks.Task.Run(() =>
+            ClassIsland.QuickActions.Platform.SyntheticKeys.SendDrag(1250, 700, 1600, 760, 20, 10));
+        await System.Threading.Tasks.Task.Delay(350);
+        var afterF = window.Canvas.ItemCount;
+
+        var okF = toolF == ClassIsland.QuickActions.UI.InkTool.SlideEraser && afterF < beforeF;
+        HarnessLog.Write(
+            $"F1 双击切滑动：tool={toolF}（期望 SlideEraser） 对象 {beforeF}→{afterF}（期望减少） 通过={okF}");
+
         // ── 测试 A（收尾）：双 Esc 退出 ──
         await System.Threading.Tasks.Task.Run(() =>
         {
@@ -764,6 +795,30 @@ internal sealed class HarnessApp : Application
                 sidebar.PreviewMediaCard("晴天", "周杰伦 · 叶惠美", playing: true);
                 sidebar.Expand(animate: false);
             }, TimeSpan.FromMilliseconds(600));
+
+            DispatcherTimer.RunOnce(() =>
+            {
+                // 布局完成后再设封面/进度（进度条宽度要等 Canvas 量出来）
+                try
+                {
+                    var coverPath = @"C:\Users\36896\WorkBuddy\2026-12-04-22-18-25\QuickActions\src\ClassIsland.QuickActions\icon.png";
+                    if (System.IO.File.Exists(coverPath))
+                    {
+                        sidebar.PreviewCover(new Avalonia.Media.Imaging.Bitmap(coverPath));
+                    }
+                    else
+                    {
+                        HarnessLog.Write("cover preview: icon.png 不存在，显示占位图");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    HarnessLog.Write("cover preview failed: " + ex.Message);
+                }
+
+                sidebar.PreviewProgress(0.42, "1:53", "4:29");
+            }, TimeSpan.FromMilliseconds(1100));
+
             DispatcherTimer.RunOnce(() =>
             {
                 HarnessLog.Write("media card preview ready");

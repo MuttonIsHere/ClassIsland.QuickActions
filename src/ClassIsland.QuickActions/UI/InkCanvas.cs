@@ -39,7 +39,7 @@ public enum InkStyle
 
 public sealed class InkCanvas : Control
 {
-    public const double EraserRadius = 20;
+    public const double EraserRadius = 24;
 
     private readonly List<IInkItem> _items = new();
     private readonly Stack<InkAction> _undo = new();
@@ -261,20 +261,50 @@ public sealed class InkCanvas : Control
         return ApplyErase(removed);
     }
 
-    /// <summary>滑动擦除：沿上一点到当前点扫过的笔迹整条删除。</summary>
+    /// <summary>
+    /// 滑动擦除：沿「上一点 → 当前点」的整条路径按不超过半径的步长连续采样，
+    /// 手指划过的笔迹整条删除。快速滑动时两帧之间可能跨很远，只测首/中/尾三点会漏擦，
+    /// 所以逐点采样（步长 = 半径的一半，保证相邻采样圆重叠、不留缝）。
+    /// </summary>
     public int EraseAlong(Point from, Point to)
     {
-        var mid = new Point((from.X + to.X) / 2, (from.Y + to.Y) / 2);
-        var removed = new List<(int Index, IInkItem Item)>();
+        var dx = to.X - from.X;
+        var dy = to.Y - from.Y;
+        var distance = Math.Sqrt(dx * dx + dy * dy);
+        var steps = Math.Max(1, (int)Math.Ceiling(distance / Math.Max(1, EraserRadius * 0.5)));
 
+        var hits = new HashSet<IInkItem>();
+        for (var s = 0; s <= steps; s++)
+        {
+            var t = (double)s / steps;
+            var probe = new Point(from.X + dx * t, from.Y + dy * t);
+            for (var i = 0; i < _items.Count; i++)
+            {
+                if (!hits.Contains(_items[i]) && _items[i].HitTest(probe, EraserRadius))
+                {
+                    hits.Add(_items[i]);
+                }
+            }
+        }
+
+        if (hits.Count == 0)
+        {
+            return 0;
+        }
+
+        var removed = new List<(int Index, IInkItem Item)>();
         for (var i = _items.Count - 1; i >= 0; i--)
         {
-            var item = _items[i];
-            if (item.HitTest(from, EraserRadius) || item.HitTest(to, EraserRadius) || item.HitTest(mid, EraserRadius))
+            if (hits.Contains(_items[i]))
             {
-                removed.Add((i, item));
-                _items.RemoveAt(i);
+                removed.Add((i, _items[i]));
             }
+        }
+
+        // 从大到小删，索引不会错乱（removed 本身就是降序）。
+        foreach (var (index, _) in removed)
+        {
+            _items.RemoveAt(index);
         }
 
         return ApplyErase(removed);
