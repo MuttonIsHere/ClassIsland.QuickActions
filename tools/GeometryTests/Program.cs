@@ -91,6 +91,16 @@ Console.WriteLine("[9] 把手宽度边界（配置钳制到 5–10）");
 var thin = SidebarGeometry.Compute(0, 0, WaW, WaH, Scale15, PanelW, PanelH, 5, SidebarEdge.Left, false);
 Equal("5px 把手在 150% 下取整为 8", 8, thin.WidthPx);
 
+Console.WriteLine("[9.5] 收起态 + 歌名条加宽（正在播放时把手旁竖排歌名）");
+var marquee = SidebarGeometry.Compute(0, 0, WaW, WaH, Scale15, PanelW, PanelH, HandleW, SidebarEdge.Left, false, 22);
+Equal("收起宽 = 把手 10 + 歌名条 22（DIP）", 32, marquee.WidthDip);
+Equal("歌名条不影响高度（垂直居中不变）", 444, marquee.HeightDip);
+Equal("左停靠带歌名条仍贴左边缘", 0, marquee.X);
+var marqueeRight = SidebarGeometry.Compute(0, 0, WaW, WaH, Scale15, PanelW, PanelH, HandleW, SidebarEdge.Right, false, 22);
+Equal("右停靠带歌名条仍贴右边缘", 1920, marqueeRight.X + marqueeRight.WidthPx);
+Equal("展开态忽略歌名条附加宽度（还是 290）", 290,
+    SidebarGeometry.Compute(0, 0, WaW, WaH, Scale15, PanelW, PanelH, HandleW, SidebarEdge.Left, true, 22).WidthDip);
+
 Console.WriteLine("[10] 缓动曲线（欠阻尼弹簧）");
 Equal("起点 Ease(0) = 0", 0, DampedEasing.Ease(0));
 Equal("终点 Ease(1) = 1（端点归一化，不跳帧）", 1, DampedEasing.Ease(1));

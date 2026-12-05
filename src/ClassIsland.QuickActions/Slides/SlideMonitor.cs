@@ -85,6 +85,15 @@ public sealed class SlideMonitor : IDisposable
                 return;
             }
 
+            if (suite.Kind == SuiteKind.Wps)
+            {
+                // WPS 演示的 COM 放映接口（SlideShowWindows / View.CurrentShowPosition）不完整，
+                // 原插件 ClassSlideSync 在 WPS 上同样读不到页数。这里明确降级，绝不假装能读、
+                // 更不误报「上次停在第 1 页」误导老师。
+                Publish(null, null, "WPS 演示：暂不支持页码续播");
+                return;
+            }
+
             var snapshot = _bridge.TrySnapshot(out var error);
             if (snapshot is null)
             {

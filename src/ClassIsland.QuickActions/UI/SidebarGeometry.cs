@@ -32,7 +32,11 @@ public static class SidebarGeometry
     /// <summary>把手高度（DIP）。</summary>
     public const double HandleHeight = 112;
 
-    /// <summary>按当前状态算出窗口尺寸与位置。</summary>
+    /// <summary>
+    /// 按当前状态算出窗口尺寸与位置。
+    /// collapsedExtraWidth：收起态在把手旁额外占的宽度（比如正在播放时把歌名竖排出来）。
+    /// 只在收起态生效，展开态忽略。
+    /// </summary>
     public static SidebarLayout Compute(
         int workAreaX,
         int workAreaY,
@@ -43,11 +47,12 @@ public static class SidebarGeometry
         double panelHeight,
         double handleWidth,
         SidebarEdge edge,
-        bool expanded)
+        bool expanded,
+        double collapsedExtraWidth = 0)
     {
         var scale = scaling > 0 && double.IsFinite(scaling) ? scaling : 1.0;
 
-        var widthDip = expanded ? panelWidth + ShadowPad : handleWidth;
+        var widthDip = expanded ? panelWidth + ShadowPad : handleWidth + collapsedExtraWidth;
         var heightDip = panelHeight + VerticalPad * 2;
 
         // 明确用「四舍五入远离零」：默认的银行家舍入会把 12.5 变成 12、7.5 变成 8，

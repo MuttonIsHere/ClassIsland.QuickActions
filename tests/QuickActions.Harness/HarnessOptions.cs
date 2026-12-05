@@ -19,6 +19,7 @@ internal sealed class HarnessOptions
     public string? WhiteboardShotPath { get; private set; }
     public bool SelfTestMedia { get; private set; }
     public bool ShowMediaCard { get; private set; }
+    public bool ShowMarquee { get; private set; }
     public bool SelfTestMuteGuard { get; private set; }
     public bool SelfTestSlide { get; private set; }
     public bool Backdrop { get; private set; } = true;
@@ -68,6 +69,9 @@ internal sealed class HarnessOptions
                     break;
                 case "--show-media-card":
                     options.ShowMediaCard = true;
+                    break;
+                case "--show-marquee":
+                    options.ShowMarquee = true;
                     break;
                 case "--selftest-media":
                     options.SelfTestMedia = true;

@@ -663,6 +663,20 @@ internal sealed class HarnessApp : Application
                 ShutdownApp();
             }, TimeSpan.FromMilliseconds(options.ShowWhiteboardMs > 0 ? options.ShowWhiteboardMs : 9000));
         }
+
+        if (options.ShowMarquee)
+        {
+            // 截图用：保持收起态，把手旁竖排显示「正在播放」的歌名条
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.PreviewMarquee("七里香");
+            }, TimeSpan.FromMilliseconds(600));
+            DispatcherTimer.RunOnce(() =>
+            {
+                HarnessLog.Write("marquee preview ready");
+                ShutdownApp();
+            }, TimeSpan.FromMilliseconds(9000));
+        }
         sidebar.Closed += (_, _) =>
         {
             HarnessLog.Write("sidebar closed → shutdown");

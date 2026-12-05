@@ -23,6 +23,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Diagnostics;
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -47,6 +48,12 @@ public partial class SidebarWindow : Window
     /// <summary>把手高度（DIP）。</summary>
     private const double HandleHeight = SidebarGeometry.HandleHeight;
 
+    /// <summary>收起态歌名条宽度（DIP），正在播放时在把手旁多占这么多。</summary>
+    private const double MarqueeWidth = 22;
+
+    /// <summary>歌名条最多竖排显示几个字符（超出补省略号）。</summary>
+    private const int MarqueeMaxChars = 7;
+
     /// <summary>展开后多久内的外部点击不算"点外面"（防止触发把手的那一下把自己关掉）。</summary>
     private const double ExpandGuardMs = 260;
 
@@ -68,6 +75,7 @@ public partial class SidebarWindow : Window
     private Action? _animationCompleted;
     private bool _expanded;
     private long _expandedAtTimestamp;
+    private bool _marqueeVisible;
 
     public SidebarWindow() : this(new QuickActionsSettings(), null, null)
     {
@@ -201,6 +209,7 @@ public partial class SidebarWindow : Window
         }
 
         _expanded = true;
+        MediaMarquee.IsVisible = false;   // 展开态隐藏歌名条（面板里有完整的媒体卡）
         ApplyGeometry(expanded: true);
         InstallOutsideClickHook();
 
@@ -235,11 +244,16 @@ public partial class SidebarWindow : Window
 
         if (animate)
         {
-            AnimateTo(CollapsedOffset, _settings.CollapseDurationMs, () => ApplyGeometry(expanded: false));
+            AnimateTo(CollapsedOffset, _settings.CollapseDurationMs, () =>
+            {
+                MediaMarquee.IsVisible = _marqueeVisible;
+                ApplyGeometry(expanded: false);
+            });
         }
         else
         {
             _panelShift.X = CollapsedOffset;
+            MediaMarquee.IsVisible = _marqueeVisible;
             ApplyGeometry(expanded: false);
         }
 
@@ -322,11 +336,13 @@ public partial class SidebarWindow : Window
             var workArea = screen.WorkingArea;
 
             // 换算逻辑全在 SidebarGeometry 里（纯函数，有断言覆盖），这里只负责把结果套到窗口上。
+            // 收起态若正在播放且要显示歌名条，就在把手旁多占 MarqueeWidth。
+            var extra = (!expanded && _marqueeVisible) ? MarqueeWidth : 0;
             var layout = SidebarGeometry.Compute(
                 workArea.X, workArea.Y, workArea.Width, workArea.Height,
                 screen.Scaling,
                 _settings.PanelWidth, _settings.PanelHeight, _settings.HandleWidth,
-                _settings.Edge, expanded);
+                _settings.Edge, expanded, extra);
 
             // 必须同时改 Width/Height：Window 是 Layoutable，XAML 里写死的 Width/Height
             // 会在下一次布局时把 ClientSize 顶回去（踩过：期望 444 实测 492）。
@@ -378,6 +394,13 @@ public partial class SidebarWindow : Window
         Handle.Width = _settings.HandleWidth;
         Handle.Height = HandleHeight;
         Handle.BoxShadow = MakeShadow(left ? 3 : -3, 0, 10, 0x40);
+
+        // 歌名条贴在把手内侧（左停靠在把手右，右停靠在把手左），圆角朝内。
+        MediaMarquee.HorizontalAlignment = left ? Avalonia.Layout.HorizontalAlignment.Left : Avalonia.Layout.HorizontalAlignment.Right;
+        MediaMarquee.Margin = left
+            ? new Thickness(_settings.HandleWidth, 0, 0, 0)
+            : new Thickness(0, 0, _settings.HandleWidth, 0);
+        MediaMarquee.CornerRadius = left ? new CornerRadius(0, 9, 9, 0) : new CornerRadius(9, 0, 0, 9);
 
         PanelRoot.HorizontalAlignment = left ? Avalonia.Layout.HorizontalAlignment.Left : Avalonia.Layout.HorizontalAlignment.Right;
         PanelRoot.Width = _settings.PanelWidth;
@@ -611,7 +634,7 @@ public partial class SidebarWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "操作失败：" + ex.Message;
+            StatusText.Text = "操作没成功：" + ex.Message;
             PluginLog.Error($"按钮 {action.Id} 执行异常", ex);
         }
     }
@@ -620,7 +643,7 @@ public partial class SidebarWindow : Window
     {
         if (_system is null)
         {
-            StatusText.Text = "系统控制服务未就绪";
+            StatusText.Text = "系统控制暂不可用";
             return;
         }
 
@@ -640,7 +663,7 @@ public partial class SidebarWindow : Window
     {
         if (_system is null)
         {
-            StatusText.Text = "系统控制服务未就绪";
+            StatusText.Text = "系统控制暂不可用";
             return;
         }
 
@@ -650,7 +673,7 @@ public partial class SidebarWindow : Window
         PluginLog.Info($"防呆锁屏 → {(ok ? "已锁定" : "锁定失败")}");
         if (!ok)
         {
-            StatusText.Text = "锁屏失败：键盘拦截钩子没装上，已放弃（避免锁死）";
+            StatusText.Text = "锁屏没启动：键盘拦截没装上，为避免锁死已放弃";
         }
     }
 
@@ -658,7 +681,7 @@ public partial class SidebarWindow : Window
     {
         if (_system is null)
         {
-            StatusText.Text = "系统控制服务未就绪";
+            StatusText.Text = "系统控制暂不可用";
             return;
         }
 
@@ -671,7 +694,7 @@ public partial class SidebarWindow : Window
     {
         if (_whiteboard is null)
         {
-            StatusText.Text = "白板服务未就绪";
+            StatusText.Text = "白板暂不可用";
             return;
         }
 
@@ -745,7 +768,7 @@ public partial class SidebarWindow : Window
 
             default:
                 action.Title = "一键静音";
-                action.Subtitle = "读不到静音状态（勿点）";
+                action.Subtitle = "静音状态不可用";
                 action.IconPath = MuteIconOff;
                 action.Accent = Brush.Parse("#8FA6BC");
                 action.IconBackground = Brush.Parse("#14FFFFFF");
@@ -872,7 +895,7 @@ public partial class SidebarWindow : Window
 
         if (_slides is null)
         {
-            StatusText.Text = "课件服务未就绪";
+            StatusText.Text = "课件续页暂不可用";
             return;
         }
 
@@ -914,6 +937,18 @@ public partial class SidebarWindow : Window
         MediaPlayButton.Opacity = 1.0;
     }
 
+    /// <summary>自检/截图用：模拟「正在播放」时的收起态歌名条，不依赖真实媒体会话。</summary>
+    public void PreviewMarquee(string title)
+    {
+        _marqueeVisible = true;
+        BuildMarqueeText(title);
+        MediaMarquee.IsVisible = true;
+        if (!_expanded)
+        {
+            ApplyGeometry(expanded: false);
+        }
+    }
+
     /// <summary>
     /// 收起时把手上的状态点：静音=红，播放中=蓝，有会话但暂停=灰，没有会话=不显示。
     /// 媒体状态是事件驱动的，收起时也会持续刷新，所以这个小点不会过期。
@@ -952,10 +987,73 @@ public partial class SidebarWindow : Window
         HandleDot.IsVisible = false;
     }
 
+    /// <summary>
+    /// 收起态歌名条：正在播放且有歌名时，在把手旁竖排显示歌名（最多 7 字 + …）。
+    /// 媒体是事件驱动的，收起后歌名条也跟着实时更新。
+    /// </summary>
+    private void UpdateMarquee()
+    {
+        var playing = _settings.EnableMedia && _media?.IsPlaying == true;
+        var title = _media?.Title;
+
+        _marqueeVisible = playing && !string.IsNullOrWhiteSpace(title);
+
+        if (_marqueeVisible)
+        {
+            BuildMarqueeText(title!);
+        }
+
+        // 歌名条只在收起态显示；展开态被面板盖住，直接隐藏更干净。
+        MediaMarquee.IsVisible = _marqueeVisible && !_expanded;
+
+        // 收起态窗口宽度随歌名条有无而变化，需要重算一次几何。
+        if (!_expanded)
+        {
+            ApplyGeometry(expanded: false);
+        }
+    }
+
+    /// <summary>把歌名拆成单字符竖排（正确处理 emoji 代理对），超长补省略号。</summary>
+    private void BuildMarqueeText(string title)
+    {
+        MediaMarqueePanel.Children.Clear();
+
+        var runes = title.EnumerateRunes().ToArray();
+        var shown = 0;
+        foreach (var rune in runes)
+        {
+            if (shown >= MarqueeMaxChars)
+            {
+                break;
+            }
+
+            MediaMarqueePanel.Children.Add(new TextBlock
+            {
+                Text = rune.ToString(),
+                FontSize = 11,
+                Foreground = Brush.Parse("#D6E8FF"),
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            });
+            shown++;
+        }
+
+        if (runes.Length > MarqueeMaxChars)
+        {
+            MediaMarqueePanel.Children.Add(new TextBlock
+            {
+                Text = "…",
+                FontSize = 11,
+                Foreground = Brush.Parse("#7E96AE"),
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            });
+        }
+    }
+
     private void UpdateMediaCard()
     {
-        // 先刷把手上的状态点：收起时这是唯一能看到媒体/静音状态的地方。
+        // 先刷把手上的状态点与歌名条：收起时这是唯一能看到媒体/静音状态的地方。
         UpdateHandleIndicator();
+        UpdateMarquee();
 
         if (_media is null || !_settings.EnableMedia)
         {
