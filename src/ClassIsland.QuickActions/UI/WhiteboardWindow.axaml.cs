@@ -255,8 +255,8 @@ public partial class WhiteboardWindow : Window
             InkStyle.Chalk => "粉笔 · 纯白",
             _ => Surface.Tool switch
             {
-                InkTool.Eraser => "橡皮 · 单击点擦，双击滑动清除",
-                InkTool.SlideEraser => "滑动清除 · 划过的笔迹会被删除",
+                InkTool.Eraser => "橡皮 · 按住拖动擦除（20px 圆），双击切换滑动清除",
+                InkTool.SlideEraser => "滑动清除 · 按住拖动，划过的笔迹删除",
                 InkTool.Line => "直线 · 按住 Shift 吸附 45°",
                 InkTool.Rectangle => "矩形 · 按住 Shift 变正方形",
                 InkTool.Ellipse => "椭圆 · 按住 Shift 变正圆",
@@ -389,18 +389,12 @@ public partial class WhiteboardWindow : Window
             _lastTapMs = now;
             _lastTapPoint = point;
 
-            if (tool == InkTool.SlideEraser)
-            {
-                _lastPoint = point;
-                _strokeActive = true;
-                e.Pointer.Capture(Surface);
-                _pointerCaptured = true;
-                Surface.EraseAt(point);
-            }
-            else
-            {
-                Surface.EraseAt(point);
-            }
+            // 统一：按下即擦除当前点（20px 圆），并进入拖动连续擦除——不再有「点按清除」。
+            _lastPoint = point;
+            _strokeActive = true;
+            e.Pointer.Capture(Surface);
+            _pointerCaptured = true;
+            Surface.EraseAt(point);
 
             ApplyVisualState();
             e.Handled = true;
@@ -442,7 +436,7 @@ public partial class WhiteboardWindow : Window
 
         var tool = Surface.Tool;
 
-        if (tool == InkTool.SlideEraser)
+        if (tool is InkTool.Eraser or InkTool.SlideEraser)
         {
             if (Math.Abs(point.X - _lastPoint.X) + Math.Abs(point.Y - _lastPoint.Y) > 0.01)
             {
@@ -478,9 +472,9 @@ public partial class WhiteboardWindow : Window
 
         _strokeActive = false;
 
-        if (Surface.Tool == InkTool.SlideEraser)
+        if (Surface.Tool is InkTool.Eraser or InkTool.SlideEraser)
         {
-            // 滑动擦除没有"落笔"要提交
+            // 橡皮擦没有「落笔」要提交，拖动擦除已在 PointerMoved 里实时完成。
         }
         else if (Surface.Tool is InkTool.Line or InkTool.Rectangle or InkTool.Ellipse)
         {
@@ -515,7 +509,7 @@ public partial class WhiteboardWindow : Window
         {
             Surface.CommitShape();
         }
-        else if (Surface.Tool != InkTool.SlideEraser)
+        else if (Surface.Tool is not InkTool.Eraser and not InkTool.SlideEraser)
         {
             Surface.EndStroke();
         }

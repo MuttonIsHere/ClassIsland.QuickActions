@@ -39,7 +39,7 @@ public enum InkStyle
 
 public sealed class InkCanvas : Control
 {
-    public const double EraserRadius = 16;
+    public const double EraserRadius = 20;
 
     private readonly List<IInkItem> _items = new();
     private readonly Stack<InkAction> _undo = new();
@@ -86,11 +86,15 @@ public sealed class InkCanvas : Control
         _ => 1.0,
     });
 
-    /// <summary>实际用于落笔的颜色（荧光笔半透明、粉笔纯白）。</summary>
+    /// <summary>
+    /// 实际用于落笔的颜色。整条笔迹只用一个纯色画刷，绝不逐点做颜色渐变插值。
+    /// 荧光笔保持半透明（透出下方课件），但 alpha 从 88 提到 168 —— 之前 88 太透，
+    /// 在白色 PPT 上被背景冲淡，视觉上就像「画到一半变白了」。
+    /// </summary>
     public Color EffectiveColor => _style switch
     {
         InkStyle.Chalk => Color.FromArgb(255, 255, 255, 255),
-        InkStyle.Highlighter => Color.FromArgb(88, _color.R, _color.G, _color.B),
+        InkStyle.Highlighter => Color.FromArgb(168, _color.R, _color.G, _color.B),
         _ => Color.FromArgb(255, _color.R, _color.G, _color.B),
     };
 

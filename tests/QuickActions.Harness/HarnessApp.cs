@@ -388,6 +388,19 @@ internal sealed class HarnessApp : Application
             HarnessLog.Write("!! 拿不到撤销按钮坐标");
         }
 
+        // ── 测试 D：橡皮擦拖动擦除 + 荧光笔不透明度 ──
+        window.SetStyle(ClassIsland.QuickActions.UI.InkStyle.Highlighter);
+        var hlColor = window.Canvas.EffectiveColor;
+        HarnessLog.Write($"D0 荧光笔 alpha={hlColor.A}（期望 168，旧值 88 会透白变白）");
+        window.SetStyle(ClassIsland.QuickActions.UI.InkStyle.Normal);
+
+        window.SetTool(ClassIsland.QuickActions.UI.InkTool.Eraser);
+        await System.Threading.Tasks.Task.Run(() =>
+            ClassIsland.QuickActions.Platform.SyntheticKeys.SendDrag(200, 260, 760, 340, 18, 10));
+        await System.Threading.Tasks.Task.Delay(250);
+        HarnessLog.Write($"D1 橡皮擦拖动后对象数={window.Canvas.ItemCount}（期望 2，擦掉第一笔）");
+        window.SetTool(ClassIsland.QuickActions.UI.InkTool.Pen);
+
         // ── 测试 B：荧光笔 / 粉笔 / 撤销重做 ──
         window.SetStyle(ClassIsland.QuickActions.UI.InkStyle.Highlighter);
         await System.Threading.Tasks.Task.Run(() =>
@@ -399,16 +412,16 @@ internal sealed class HarnessApp : Application
             ClassIsland.QuickActions.Platform.SyntheticKeys.SendDrag(300, 1060, 1100, 1090, 20, 10));
         await System.Threading.Tasks.Task.Delay(300);
 
-        HarnessLog.Write($"B1 荧光笔+粉笔后对象数={window.Canvas.ItemCount}（期望 5）");
+        HarnessLog.Write($"B1 荧光笔+粉笔后对象数={window.Canvas.ItemCount}（期望 4）");
 
         window.Canvas.Undo();
         window.Canvas.Undo();
         await System.Threading.Tasks.Task.Delay(150);
-        HarnessLog.Write($"B2 撤销两次后={window.Canvas.ItemCount}（期望 3）");
+        HarnessLog.Write($"B2 撤销两次后={window.Canvas.ItemCount}（期望 2）");
 
         window.Canvas.Redo();
         await System.Threading.Tasks.Task.Delay(150);
-        HarnessLog.Write($"B3 重做一次后={window.Canvas.ItemCount}（期望 4）");
+        HarnessLog.Write($"B3 重做一次后={window.Canvas.ItemCount}（期望 3）");
 
         // ── 测试 A（收尾）：双 Esc 退出 ──
         await System.Threading.Tasks.Task.Run(() =>

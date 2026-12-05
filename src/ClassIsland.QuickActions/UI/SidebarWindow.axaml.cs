@@ -118,6 +118,12 @@ public partial class SidebarWindow : Window
             _media.StateChanged += () => Dispatcher.UIThread.Post(UpdateMediaCard);
         }
 
+        if (_whiteboard is not null)
+        {
+            // 白板内部退出（红叉 / 双 Esc）也会触发，按钮文字立刻变回「白板批注」。
+            _whiteboard.PenModeChanged += () => Dispatcher.UIThread.Post(UpdateWhiteboardAction);
+        }
+
         InitializeComponent();
 
         BuildActions();
@@ -726,7 +732,7 @@ public partial class SidebarWindow : Window
 
         StatusText.Text = _whiteboard.IsPenMode
             ? $"白板已开启：画布已接管输入（{_whiteboard.ItemCount} 条笔迹）"
-            : "已退出画笔模式：批注保留，画布已恢复点击穿透";
+            : "已退出画笔模式：画布已隐藏并清空";
     }
 
     private void UpdateWhiteboardAction()
@@ -824,9 +830,7 @@ public partial class SidebarWindow : Window
         {
             case true:
                 action.Title = "取消静音";
-                action.Subtitle = _system?.MuteIsSynthetic == true
-                    ? "已静音（虚拟按键推测）· 点击恢复"
-                    : "当前已静音 · 点击恢复";
+                action.Subtitle = "当前已静音 · 点击恢复";
                 action.IconPath = MuteIconOn;
                 action.Accent = Brush.Parse("#FF9B9B");
                 action.IconBackground = Brush.Parse("#1FF06A6A");

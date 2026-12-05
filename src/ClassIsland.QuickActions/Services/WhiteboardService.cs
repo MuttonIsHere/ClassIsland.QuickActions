@@ -53,6 +53,12 @@ public sealed class WhiteboardService : IDisposable
 
     public bool IsPenMode { get; private set; }
 
+    /// <summary>
+    /// 画笔模式状态变化时触发（进/出都触发）。侧边栏订阅它来刷新按钮文字——
+    /// 这样在白板里点退出（红叉 / 双 Esc）后，侧边栏按钮能立刻变回「白板批注」。
+    /// </summary>
+    public event Action? PenModeChanged;
+
     public int ItemCount => _canvas?.Canvas.ItemCount ?? 0;
 
     /// <summary>当前画布窗口（自检/诊断用）。</summary>
@@ -89,11 +95,13 @@ public sealed class WhiteboardService : IDisposable
             _canvas.SetDrawingMode(true);   // 内部会 Show()
 
             IsPenMode = true;
+            PenModeChanged?.Invoke();
             PluginLog.Info($"白板：进入画笔模式（画布上 {ItemCount} 个对象）");
         }
         catch (Exception ex)
         {
             IsPenMode = false;
+            PenModeChanged?.Invoke();
             PluginLog.Error("进入画笔模式失败", ex);
         }
     }
@@ -122,6 +130,7 @@ public sealed class WhiteboardService : IDisposable
                 _canvas?.Hide();                  // 再兜一层：直接隐藏
             }
 
+            PenModeChanged?.Invoke();
             PluginLog.Info("白板：退出画笔模式（画布已隐藏并清空）");
         }
     }

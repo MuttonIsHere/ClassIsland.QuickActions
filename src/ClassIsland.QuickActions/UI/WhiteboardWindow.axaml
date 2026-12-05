@@ -26,9 +26,9 @@
   <Grid x:Name="RootGrid">
     <ui:InkCanvas x:Name="Surface" />
 
-    <!-- ═══ 工具栏（同一窗口内的高层叠放）═══ -->
+    <!-- ═══ 工具栏（同一窗口内的高层叠放，停靠屏幕底部居中，方便一体机伸手够到）═══ -->
     <Border x:Name="Toolbar"
-            HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0"
+            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,12"
             Background="#F2121D2A" CornerRadius="16"
             BorderBrush="#26FFFFFF" BorderThickness="1"
             BoxShadow="0 10 30 0 #59000000"
@@ -150,7 +150,7 @@
     <!-- 折叠后的小图标 -->
     <Border x:Name="ToolbarMini" IsVisible="False"
             Width="46" Height="46" CornerRadius="14"
-            HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0"
+            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,12"
             Background="#E6121D2A" BorderBrush="#33FFFFFF" BorderThickness="1"
             BoxShadow="0 8 20 0 #55000000"
             Cursor="Hand" PointerPressed="OnExpandPressed" ToolTip.Tip="展开工具栏">
@@ -172,7 +172,7 @@
 
     <!-- 模式提示 -->
     <Border x:Name="ModeBanner" IsVisible="False"
-            HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,124,0,0"
+            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,168"
             Background="#E6101A26" BorderBrush="#33FFFFFF" BorderThickness="1"
             CornerRadius="10" Padding="12,6" IsHitTestVisible="False">
       <TextBlock x:Name="ModeBannerText" Text="" FontSize="12" Foreground="#CFE3F5" />
@@ -180,7 +180,7 @@
 
     <!-- 自定义颜色（内联面板，不再是独立 Popup 窗口，避免被全屏 Topmost 主窗压住点不到） -->
     <Border x:Name="PalettePanel" IsVisible="False"
-            HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,118,0,0"
+            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,110"
             Background="#F5121D2A" CornerRadius="14" BorderBrush="#26FFFFFF" BorderThickness="1"
             Padding="12" BoxShadow="0 10 26 0 #66000000" ZIndex="10">
       <StackPanel Spacing="8">
