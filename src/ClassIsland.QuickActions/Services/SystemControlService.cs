@@ -24,6 +24,10 @@ public sealed class SystemControlService
     public SystemControlService(QuickActionsSettings settings)
     {
         _settings = settings;
+
+        // 启动即同步真实状态：以前这里是空的，UI 靠默认值猜成"未静音"，
+        // 系统本来静音时就会显示错，进而误导后续操作。现在先读一次。
+        RefreshMuteState();
     }
 
     /// <summary>最近一次读到的静音状态；null = 读不到（无输出设备 / COM 不可用）。</summary>
@@ -31,6 +35,9 @@ public sealed class SystemControlService
 
     /// <summary>true 表示静音状态是「虚拟按键 + 本地记账」推测出来的，不是设备读回来的。</summary>
     public bool MuteIsSynthetic { get; private set; }
+
+    /// <summary>最近一次读到的主音量（0–1），仅用于显示与恢复校验。</summary>
+    public double? VolumeScalar { get; private set; }
 
     /// <summary>最近一次设备解析诊断（HRESULT 链），排查「找不到设备」时看这里。</summary>
     public string MuteDiagnostics { get; private set; } = string.Empty;
@@ -41,26 +48,29 @@ public sealed class SystemControlService
     public bool RefreshMuteState()
     {
         var previous = IsMuted;
-        var status = _audio.Read();
-        IsMuted = status.Muted;
-        MuteIsSynthetic = status.Synthetic;
-        if (!string.IsNullOrEmpty(status.Diagnostics))
+        var info = _audio.Read();
+        IsMuted = info.Muted;
+        VolumeScalar = info.VolumeScalar;
+        MuteIsSynthetic = info.Synthetic;
+        if (!string.IsNullOrEmpty(info.Diagnostics))
         {
-            MuteDiagnostics = status.Diagnostics;
+            MuteDiagnostics = info.Diagnostics;
         }
 
         return previous != IsMuted;
     }
 
-    /// <summary>翻转静音，返回新状态；失败返回 null。</summary>
-    public bool? ToggleMute()
+    /// <summary>翻转静音。返回翻转结果（含给用户看的说明）。</summary>
+    public MuteToggleResult ToggleMute()
     {
         var result = _audio.Toggle();
-        if (result is not null)
+        if (result.Muted is not null)
         {
-            IsMuted = result;
+            IsMuted = result.Muted;
         }
 
+        MuteIsSynthetic = result.Synthetic;
+        RefreshMuteState();   // 回读一次，UI 只信读回来的值
         return result;
     }
 

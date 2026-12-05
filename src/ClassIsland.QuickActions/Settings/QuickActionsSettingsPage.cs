@@ -159,8 +159,7 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
 
         _moduleMediaCheck = new CheckBox
         {
-            Content = "媒体控制：SMTC 当前播放（模块三，开发中）",
-            IsEnabled = false,
+            Content = "媒体控制：SMTC 当前播放 + 上一首/播放/下一首（模块三）",
             Margin = new Thickness(0, 0, 0, 2),
         };
         root.Children.Add(_moduleMediaCheck);
@@ -368,6 +367,7 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     {
         settings.EnableSystemControl = _moduleSystemCheck?.IsChecked ?? settings.EnableSystemControl;
         settings.EnableWhiteboard = _moduleWhiteboardCheck?.IsChecked ?? settings.EnableWhiteboard;
+        settings.EnableMedia = _moduleMediaCheck?.IsChecked ?? settings.EnableMedia;
         settings.LockAutoUnlockSeconds = (int)(_lockAutoUnlockBox?.Value ?? settings.LockAutoUnlockSeconds);
         settings.LockHotkey = (_lockHotkeyBox?.Text ?? settings.LockHotkey).Trim();
 
@@ -396,6 +396,7 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     {
         if (_moduleSystemCheck is not null) _moduleSystemCheck.IsChecked = _settings.EnableSystemControl;
         if (_moduleWhiteboardCheck is not null) _moduleWhiteboardCheck.IsChecked = _settings.EnableWhiteboard;
+        if (_moduleMediaCheck is not null) _moduleMediaCheck.IsChecked = _settings.EnableMedia;
         if (_lockAutoUnlockBox is not null) _lockAutoUnlockBox.Value = _settings.LockAutoUnlockSeconds;
         if (_lockHotkeyBox is not null) _lockHotkeyBox.Text = _settings.LockHotkey;
         if (_lockPasswordBox is not null)

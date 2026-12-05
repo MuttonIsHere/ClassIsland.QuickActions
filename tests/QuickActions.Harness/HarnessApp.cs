@@ -114,6 +114,47 @@ internal sealed class HarnessApp : Application
     }
 
     /// <summary>
+    /// 模块三自检：SMTC 是否可用、能否读到当前曲目、三个控制方法是否被播放器接受。
+    /// 会把音乐暂停约 1 秒再恢复（仅在有会话时），日志里会写明。
+    /// </summary>
+    private static async System.Threading.Tasks.Task RunMediaSelfTest()
+    {
+        HarnessLog.Write("== 媒体控制自检 ==");
+
+        var media = new ClassIsland.QuickActions.Services.MediaSessionService();
+        var changed = 0;
+        media.StateChanged += () => System.Threading.Interlocked.Increment(ref changed);
+
+        await media.InitializeAsync();
+        await System.Threading.Tasks.Task.Delay(1200);
+
+        HarnessLog.Write($"1) 接口可用={media.IsAvailable} 有会话={media.HasSession} 状态={media.StatusText}");
+        HarnessLog.Write($"2) 曲目=「{media.Title}」 歌手=「{media.Artist}」 播放中={media.IsPlaying}");
+
+        if (!media.HasSession)
+        {
+            HarnessLog.Write("3) 当前没有媒体会话，跳过按钮测试（打开任意播放器再测）");
+        }
+        else
+        {
+            HarnessLog.Write("3) 调用 播放/暂停 做一次往返测试（会暂停约 1 秒后恢复）");
+            media.TogglePlayPause();
+            await System.Threading.Tasks.Task.Delay(900);
+            HarnessLog.Write($"   暂停后：播放中={media.IsPlaying} 状态={media.StatusText}");
+
+            media.TogglePlayPause();
+            await System.Threading.Tasks.Task.Delay(700);
+            HarnessLog.Write($"   恢复后：播放中={media.IsPlaying} 状态={media.StatusText}");
+        }
+
+        HarnessLog.Write($"4) 事件回调次数={changed}（>0 说明 MediaPropertiesChanged/PlaybackInfoChanged 在推）");
+        HarnessLog.Write(media.IsAvailable ? "RESULT: SMTC 可用" : "RESULT: SMTC 不可用（见上）");
+
+        media.Dispose();
+        ShutdownApp();
+    }
+
+    /// <summary>
     /// 白板端到端自检（真注入鼠标/键盘，走真实指针链路）：
     ///   测试 A：进画笔 → 四处乱画 → 点工具栏「撤销」（必须生效）→ 双 Esc 退出（必须恢复穿透）。
     ///   测试 B：荧光笔 / 粉笔各画一笔 → 撤销两次 → 重做一次。
@@ -346,13 +387,14 @@ internal sealed class HarnessApp : Application
         {
             var afterToggle = audio.Toggle();
             var readBack = audio.Read();
-            HarnessLog.Write($"2) 翻转 → 返回={Describe(afterToggle)} 回读={Describe(readBack.Muted)}（合成={readBack.Synthetic}）");
+            HarnessLog.Write($"2) 翻转 → 返回={Describe(afterToggle.Muted)}（{afterToggle.Note}） 回读={Describe(readBack.Muted)}（合成={readBack.Synthetic}）");
 
             var restore = audio.Toggle();
             var readRestore = audio.Read();
-            HarnessLog.Write($"3) 再翻转还原 → 返回={Describe(restore)} 回读={Describe(readRestore.Muted)}");
+            HarnessLog.Write($"3) 再翻转还原 → 返回={Describe(restore.Muted)}（{restore.Note}） 回读={Describe(readRestore.Muted)}");
 
-            var ok = afterToggle == !initial.Muted && readBack.Muted == !initial.Muted && readRestore.Muted == initial.Muted;
+            var ok = afterToggle.Muted == !initial.Muted && readBack.Muted == !initial.Muted && readRestore.Muted == initial.Muted;
+            HarnessLog.Write($"   音量标量：初始={DescribeScalar(initial.VolumeScalar)} 静音后={DescribeScalar(readBack.VolumeScalar)} 还原后={DescribeScalar(readRestore.VolumeScalar)}");
             HarnessLog.Write(ok ? "RESULT: 静音读写链路 OK" : "RESULT: 静音读写链路不一致（见上）");
         }
 
@@ -362,6 +404,8 @@ internal sealed class HarnessApp : Application
             $"托管堆 {mem.ManagedBeforeBytes / 1024 / 1024}MB → {mem.ManagedAfterBytes / 1024 / 1024}MB（{mem.Describe()}）");
         HarnessLog.Write("== 自检结束 ==");
     }
+
+    private static string DescribeScalar(double? scalar) => scalar is { } v ? $"{v:P0}" : "读不到";
 
     private static string Describe(bool? muted) => muted switch
     {
@@ -385,6 +429,13 @@ internal sealed class HarnessApp : Application
 
         PluginLog.Init(configFolder);
         PluginLog.Info($"== Harness 启动 == edge={options.Edge} expanded={options.StartExpanded}");
+
+        if (options.SelfTestMedia)
+        {
+            _ = RunMediaSelfTest();
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
 
         if (options.SelfTestWhiteboard)
         {
@@ -459,6 +510,21 @@ internal sealed class HarnessApp : Application
         }
 
         var sidebar = new SidebarWindow(settings, () => HarnessLog.Write("persist requested by window"), system);
+
+        if (options.ShowMediaCard)
+        {
+            // 截图用：展开放面板并把媒体卡片填成一首真实感的曲目
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.PreviewMediaCard("晴天", "周杰伦 · 叶惠美", playing: true);
+                sidebar.Expand(animate: false);
+            }, TimeSpan.FromMilliseconds(600));
+            DispatcherTimer.RunOnce(() =>
+            {
+                HarnessLog.Write("media card preview ready");
+                ShutdownApp();
+            }, TimeSpan.FromMilliseconds(options.ShowWhiteboardMs > 0 ? options.ShowWhiteboardMs : 9000));
+        }
         sidebar.Closed += (_, _) =>
         {
             HarnessLog.Write("sidebar closed → shutdown");
@@ -494,12 +560,13 @@ internal sealed class HarnessApp : Application
         {
             var audio = new ClassIsland.QuickActions.Services.AudioMuteService();
             var before = audio.Read();
-            var applied = before.Muted == false ? audio.Toggle() : null;
-            HarnessLog.Write($"mute-hold: before={Describe(before.Muted)} applied={Describe(applied)} now={Describe(audio.Read().Muted)}");
+            var applied = before.Muted == false ? audio.Toggle() : default;
+            var appliedText = applied.Muted is null ? "未执行" : Describe(applied.Muted.Value);
+            HarnessLog.Write($"mute-hold: before={Describe(before.Muted)} applied={appliedText} now={Describe(audio.Read().Muted)}");
 
             DispatcherTimer.RunOnce(() =>
             {
-                if (applied is not null)
+                if (applied.Muted is not null)
                 {
                     audio.Toggle();
                 }

@@ -79,6 +79,28 @@ RESULT: 整帧重绘满足 60fps（增量绘制只会更快）
 - 成品图见 `artifacts/07-ink-selftest.png`（黑线由粗渐细、圆头、无锯齿）。
 - 顺带确认：悬浮工具栏实图见 `artifacts/08-ink-toolbar.png`（5 色 + 彩虹自定义 + 三档粗细 + 橡皮/清空/退出）。
 
+## 2.4 v0.3.1 白板端到端自检（真注入鼠标/键盘）
+
+`QuickActions.Harness.exe --selftest-whiteboard`（注入真实指针事件与按键，走完整链路）：
+
+```
+A0 进入画笔：penMode=True 穿透=False（期望 False）
+A1 乱画四笔后对象数=4（期望 4）
+A2 撤销按钮屏幕坐标=(991,122)
+A2 点击撤销后对象数=3（期望 3）
+B1 荧光笔+粉笔后对象数=5（期望 5）
+B2 撤销两次后=3（期望 3）
+B3 重做一次后=4（期望 4）
+A3 双 Esc 后：penMode=False（期望 False） 穿透=True（期望 True）
+RESULT A: 画笔/乱画/工具栏/双Esc 全部通过
+```
+
+要点：
+- **A2 是真实鼠标点击工具栏的「撤销」按钮**（坐标由控件位置换算成屏幕像素后注入），
+  对象数 4→3 —— v0.3.0 会卡死的那一步现在被证明可用；
+- **A3 双 Esc 后 `WS_EX_TRANSPARENT` 已恢复**，鼠标重新穿透到下层程序；
+- 成品图 `artifacts/09-whiteboard-e2e.png`（工具栏居中、右下角红叉、三条真实笔迹）。
+
 ## 3. 几何与缓动断言
 
 `dotnet run --project tools/GeometryTests` → **31 通过 / 0 失败**。

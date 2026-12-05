@@ -85,7 +85,7 @@
 
     <!-- ═══ 面板 ═══ -->
     <Border x:Name="PanelRoot"
-            Width="264" Height="404"
+            Width="264" Height="560"
             HorizontalAlignment="Left" VerticalAlignment="Center"
             CornerRadius="16"
             ClipToBounds="True"
@@ -116,7 +116,7 @@
         <Border CornerRadius="16" BorderThickness="1" BorderBrush="#22FFFFFF" IsHitTestVisible="False" />
 
         <!-- 内容 -->
-        <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="14,16,14,12">
+        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Margin="14,16,14,12">
 
           <!-- 标题 -->
           <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
@@ -145,7 +145,53 @@
           <Border Grid.Row="1" Height="1" Background="#1AFFFFFF" Margin="0,12,0,10" />
 
           <!-- 三个大按钮（第一阶段占位） -->
-          <ItemsControl Grid.Row="2" x:Name="ActionsHost" ItemsSource="{Binding Actions}" VerticalAlignment="Center">
+          <!-- 模块三：媒体卡片（SMTC） -->
+          <Border x:Name="MediaCard" Grid.Row="2" IsVisible="False" Margin="0,0,0,10"
+                  Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1"
+                  CornerRadius="12" Padding="10,9">
+            <StackPanel Spacing="7">
+              <StackPanel Spacing="1">
+                <TextBlock x:Name="MediaTitleText" Text="未在播放" FontSize="13.5" FontWeight="SemiBold"
+                           Foreground="#EAF3FF" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                <TextBlock x:Name="MediaArtistText" Text="—" FontSize="11" Foreground="#8FA6BC"
+                           TextTrimming="CharacterEllipsis" MaxLines="1" />
+              </StackPanel>
+
+              <Grid ColumnDefinitions="*,Auto,*" Margin="0,2,0,0">
+                <Border Grid.Column="0" x:Name="MediaPrevButton" HorizontalAlignment="Left"
+                        Width="62" Height="42" CornerRadius="10" Background="#14FFFFFF" Cursor="Hand"
+                        PointerPressed="OnMediaPreviousPressed" ToolTip.Tip="上一首">
+                  <Path Data="M7,6 V18 M18,6 L9,12 L18,18" Stroke="#CFE3F5" StrokeThickness="1.8"
+                        StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform"
+                        Width="17" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+
+                <Border Grid.Column="1" x:Name="MediaPlayButton"
+                        Width="74" Height="42" CornerRadius="10" Background="#2A3D9BEA" Cursor="Hand"
+                        PointerPressed="OnMediaPlayPressed" ToolTip.Tip="播放 / 暂停">
+                  <Grid>
+                    <Path x:Name="MediaPlayIcon" Data="M8,5 L19,12 L8,19 Z" Fill="#EAF3FF"
+                          Stretch="Uniform" Width="15" Height="15"
+                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Path x:Name="MediaPauseIcon" Data="M8,5 V19 M16,5 V19" Stroke="#EAF3FF"
+                          StrokeThickness="2.2" StrokeLineCap="Round" IsVisible="False"
+                          Stretch="Uniform" Width="15" Height="15"
+                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+
+                <Border Grid.Column="2" x:Name="MediaNextButton" HorizontalAlignment="Right"
+                        Width="62" Height="42" CornerRadius="10" Background="#14FFFFFF" Cursor="Hand"
+                        PointerPressed="OnMediaNextPressed" ToolTip.Tip="下一首">
+                  <Path Data="M17,6 V18 M6,6 L15,12 L6,18" Stroke="#CFE3F5" StrokeThickness="1.8"
+                        StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform"
+                        Width="17" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <ItemsControl Grid.Row="3" x:Name="ActionsHost" ItemsSource="{Binding Actions}" VerticalAlignment="Center">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
                 <StackPanel Spacing="9" />
@@ -172,16 +218,16 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <TextBlock Grid.Row="3" x:Name="StatusText"
+          <TextBlock Grid.Row="4" x:Name="StatusText"
                      Text="模块一 · 系统控制已接入"
                      FontSize="10.5" Foreground="#76909F" TextWrapping="Wrap" Margin="2,6,0,0" />
 
-          <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto" Margin="2,8,2,0">
+          <Grid Grid.Row="5" ColumnDefinitions="Auto,*,Auto" Margin="2,8,2,0">
             <Border Classes="chip" x:Name="DockChip" Cursor="Hand" PointerPressed="OnDockChipPressed"
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10.5" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v0.3.1 · 模块二" FontSize="10" Foreground="#5F7488"
+            <TextBlock Grid.Column="2" Text="v0.4.0 · 模块三" FontSize="10" Foreground="#5F7488"
                        VerticalAlignment="Center" />
           </Grid>
         </Grid>

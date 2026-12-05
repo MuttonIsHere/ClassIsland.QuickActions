@@ -7,7 +7,7 @@ description: 桌面边缘侧边栏控制中枢。平时只在屏幕边缘露出�
 # 与 csproj 的 AssemblyName 一致
 entranceAssembly: ClassIsland.QuickActions.dll
 apiVersion: 2.1.0.0
-version: 0.3.1.0
+version: 0.4.0.0
 author: MuttonIsHere
 repoOwner: MuttonIsHere
 repoName: ClassIsland.QuickActions

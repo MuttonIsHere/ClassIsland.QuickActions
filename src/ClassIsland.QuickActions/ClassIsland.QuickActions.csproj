@@ -9,12 +9,14 @@
     · CreateCipx 默认关闭，打包时用 -p:CreateCipx=true 手动开启（避免每次 build 都重写 cipx 目录）。
   -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <!-- 明确最低 Windows 版本，否则 CA1416 会把每个 WinRT 调用都报一遍"仅 Windows 支持" -->
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <AssemblyName>ClassIsland.QuickActions</AssemblyName>
     <RootNamespace>ClassIsland.QuickActions</RootNamespace>
-    <Version>0.3.1.0</Version>
-    <AssemblyVersion>0.3.1.0</AssemblyVersion>
-    <FileVersion>0.3.1.0</FileVersion>
+    <Version>0.4.0.0</Version>
+    <AssemblyVersion>0.4.0.0</AssemblyVersion>
+    <FileVersion>0.4.0.0</FileVersion>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <!--
       模块一需要 Core Audio 的 COM 接口（IMMDeviceEnumerator / IAudioEndpointVolume）。

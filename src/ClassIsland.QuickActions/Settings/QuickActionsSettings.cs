@@ -37,7 +37,7 @@ public sealed class QuickActionsSettings
     public double PanelWidth { get; set; } = 264;
 
     /// <summary>展开后的面板高度（DIP），垂直居中显示。</summary>
-    public double PanelHeight { get; set; } = 404;
+    public double PanelHeight { get; set; } = 560;
 
     /// <summary>收起时露出的把手宽度（DIP）。规范区间 5–10，默认取下限附近。</summary>
     public double HandleWidth { get; set; } = 10;
@@ -72,7 +72,7 @@ public sealed class QuickActionsSettings
     public int InkWidthLevel { get; set; } = 1;
 
     /// <summary>模块三：媒体控制（未实现，先留开关）。</summary>
-    public bool EnableMedia { get; set; }
+    public bool EnableMedia { get; set; } = true;
 
     /// <summary>模块四：课件续页（未实现，先留开关）。</summary>
     public bool EnableSlideResume { get; set; }
@@ -92,7 +92,7 @@ public sealed class QuickActionsSettings
     public void Normalize()
     {
         PanelWidth = Math.Clamp(double.IsFinite(PanelWidth) ? PanelWidth : 264, 200, 300);
-        PanelHeight = Math.Clamp(double.IsFinite(PanelHeight) ? PanelHeight : 404, 300, 900);
+        PanelHeight = Math.Clamp(double.IsFinite(PanelHeight) ? PanelHeight : 560, 320, 900);
         HandleWidth = Math.Clamp(double.IsFinite(HandleWidth) ? HandleWidth : 10, 5, 10);
         ExpandDurationMs = Math.Clamp(ExpandDurationMs, 120, 1200);
         CollapseDurationMs = Math.Clamp(CollapseDurationMs, 120, 1200);

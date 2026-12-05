@@ -58,6 +58,7 @@ public partial class SidebarWindow : Window
     private readonly GlobalMouseHook _outsideClickHook = new();
     private readonly SystemControlService? _system;
     private readonly WhiteboardService? _whiteboard;
+    private readonly MediaSessionService? _media;
     private readonly DispatcherTimer? _systemStateTimer;
 
     private double _animationFrom;
@@ -75,13 +76,21 @@ public partial class SidebarWindow : Window
         QuickActionsSettings settings,
         Action? persist,
         SystemControlService? system = null,
-        WhiteboardService? whiteboard = null)
+        WhiteboardService? whiteboard = null,
+        MediaSessionService? media = null)
     {
         _settings = settings;
         _persist = persist;
         _system = system;
         _whiteboard = whiteboard;
+        _media = media;
         _settings.Normalize();
+
+        if (_media is not null)
+        {
+            // 事件可能来自线程池线程，统一编组到 UI 线程再改控件。
+            _media.StateChanged += () => Dispatcher.UIThread.Post(UpdateMediaCard);
+        }
 
         InitializeComponent();
 
@@ -606,20 +615,16 @@ public partial class SidebarWindow : Window
             return;
         }
 
-        var muted = _system.ToggleMute();
-        if (muted is null)
+        var result = _system.ToggleMute();
+        if (result.Muted is null)
         {
-            StatusText.Text = "静音失败：设备接口与虚拟静音键都没成功（详见插件日志）";
+            StatusText.Text = "静音未执行：" + result.Note;
             return;
         }
 
         UpdateMuteAction();
-
-        var viaKey = _system.MuteIsSynthetic;
-        StatusText.Text = muted.Value
-            ? (viaKey ? "已静音（设备接口不可用，已用虚拟静音键）" : "已静音（任务栏扬声器图标同步变化）")
-            : "已取消静音";
-        PluginLog.Info($"一键静音 → {(muted.Value ? "静音" : "取消静音")} viaKey={viaKey}");
+        StatusText.Text = result.Note;
+        PluginLog.Info($"一键静音 → {(result.Muted.Value ? "静音" : "取消静音")}；{result.Note}");
     }
 
     private void OnLockPressed()
@@ -711,7 +716,9 @@ public partial class SidebarWindow : Window
         {
             case true:
                 action.Title = "取消静音";
-                action.Subtitle = "当前已静音 · 点击恢复";
+                action.Subtitle = _system?.MuteIsSynthetic == true
+                    ? "已静音（虚拟按键推测）· 点击恢复"
+                    : "当前已静音 · 点击恢复";
                 action.IconPath = MuteIconOn;
                 action.Accent = Brush.Parse("#FF9B9B");
                 action.IconBackground = Brush.Parse("#1FF06A6A");
@@ -729,7 +736,7 @@ public partial class SidebarWindow : Window
 
             default:
                 action.Title = "一键静音";
-                action.Subtitle = "读不到输出设备";
+                action.Subtitle = "读不到静音状态（勿点）";
                 action.IconPath = MuteIconOff;
                 action.Accent = Brush.Parse("#8FA6BC");
                 action.IconBackground = Brush.Parse("#14FFFFFF");
@@ -780,11 +787,8 @@ public partial class SidebarWindow : Window
         Actions.Clear();
 
         // 模块一：系统控制（设置里可以整体关掉，只留别的模块）
-        if (!_settings.EnableSystemControl)
+        if (_settings.EnableSystemControl)
         {
-            return;
-        }
-
         Actions.Add(new SidebarAction
         {
             Id = "mute",
@@ -812,6 +816,7 @@ public partial class SidebarWindow : Window
             Accent = Brush.Parse("#5FE0C0"),
             IconBackground = Brush.Parse("#1F2FBF9F"),
         });
+        }
 
         // 模块二：白板批注
         if (_settings.EnableWhiteboard)
@@ -826,5 +831,78 @@ public partial class SidebarWindow : Window
                 IconBackground = Brush.Parse("#1F8E6AF0"),
             });
         }
+
+        // 按钮建好后立刻把真实状态刷上去（静音图标/文案不靠默认值）
+        RefreshSystemState();
+        UpdateMediaCard();
+    }
+
+    // ── 模块三：媒体卡片 ──────────────────────────────────────────────────
+
+    /// <summary>
+    /// 自检/截图用：在没有真实播放会话时，把媒体卡片按给定内容渲染出来。
+    /// 只影响显示，不参与任何业务判断。
+    /// </summary>
+    public void PreviewMediaCard(string title, string artist, bool playing)
+    {
+        MediaCard.IsVisible = true;
+        MediaTitleText.Text = title;
+        MediaArtistText.Text = string.IsNullOrWhiteSpace(artist) ? "正在播放" : $"{artist} · 正在播放";
+        MediaPlayIcon.IsVisible = !playing;
+        MediaPauseIcon.IsVisible = playing;
+        MediaPrevButton.Opacity = 1.0;
+        MediaNextButton.Opacity = 1.0;
+        MediaPlayButton.Opacity = 1.0;
+    }
+
+    private void UpdateMediaCard()
+    {
+        if (_media is null || !_settings.EnableMedia)
+        {
+            MediaCard.IsVisible = false;
+            return;
+        }
+
+        MediaCard.IsVisible = true;
+
+        var hasTitle = !string.IsNullOrWhiteSpace(_media.Title);
+        MediaTitleText.Text = hasTitle
+            ? _media.Title
+            : _media.HasSession ? "未知曲目" : "未在播放";
+
+        MediaArtistText.Text = string.IsNullOrWhiteSpace(_media.Artist)
+            ? _media.StatusText
+            : $"{_media.Artist} · {_media.StatusText}";
+
+        var playing = _media.IsPlaying;
+        MediaPlayIcon.IsVisible = !playing;
+        MediaPauseIcon.IsVisible = playing;
+
+        // 没会话时按钮变暗（仍然可点，点了会记一条"没有会话"的日志）
+        var dim = _media.HasSession;
+        MediaPrevButton.Opacity = dim ? 1.0 : 0.4;
+        MediaNextButton.Opacity = dim ? 1.0 : 0.4;
+        MediaPlayButton.Opacity = dim ? 1.0 : 0.4;
+    }
+
+    private void OnMediaPreviousPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e)) return;
+        e.Handled = true;
+        _media?.Previous();
+    }
+
+    private void OnMediaPlayPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e)) return;
+        e.Handled = true;
+        _media?.TogglePlayPause();
+    }
+
+    private void OnMediaNextPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e)) return;
+        e.Handled = true;
+        _media?.Next();
     }
 }

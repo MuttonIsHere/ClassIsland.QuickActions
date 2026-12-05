@@ -17,6 +17,8 @@ internal sealed class HarnessOptions
     public int ShowWhiteboardMs { get; private set; }
     public bool SelfTestWhiteboard { get; private set; }
     public string? WhiteboardShotPath { get; private set; }
+    public bool SelfTestMedia { get; private set; }
+    public bool ShowMediaCard { get; private set; }
     public bool Backdrop { get; private set; } = true;
     public string? LogPath { get; private set; }
     public string? ConfigFolder { get; private set; }
@@ -55,6 +57,12 @@ internal sealed class HarnessOptions
                     break;
                 case "--selftest-ink":
                     if (i + 1 < args.Length) options.InkOutputPath = args[++i];
+                    break;
+                case "--show-media-card":
+                    options.ShowMediaCard = true;
+                    break;
+                case "--selftest-media":
+                    options.SelfTestMedia = true;
                     break;
                 case "--selftest-whiteboard":
                     options.SelfTestWhiteboard = true;
