@@ -1,13 +1,10 @@
-// ─── 笔迹数据与几何 ──────────────────────────────────────────────────────
+// ─── 笔迹 / 图形数据与几何 ────────────────────────────────────────────────
 // 一条笔迹 = 若干采样点（位置 + 线宽）。为了「增量绘制」，笔迹按 64 点切块，
 // 每块一旦封口就把几何算一次并缓存住；只有最后一块（tail）会随落笔不断重建。
 //
 // 几何构建：把中心线往两侧各偏移 width/2 得到"左岸/右岸"两条折线，
 // 再用「二次贝塞尔过中点」把它们平滑成闭合填充区域，两端补两个圆（圆头笔帽）。
 // 这样得到的是变宽的实心笔迹，不是等宽描边 —— 这是希沃那种笔锋观感的关键。
-//
-// 为什么要分块：一条长笔画可能有几百个点，若每个新点都重建整条几何，就是 O(n²)；
-// 分块后每块只算一次，当前块最多 64 点，重建成本恒定。
 
 using System;
 using System.Collections.Generic;
@@ -15,6 +12,14 @@ using Avalonia;
 using Avalonia.Media;
 
 namespace ClassIsland.QuickActions.Ink;
+
+/// <summary>画布上可以被画、被擦、被撤销的东西（笔迹或几何图形）。</summary>
+public interface IInkItem
+{
+    void Draw(DrawingContext context);
+
+    bool HitTest(Point point, double radius);
+}
 
 internal sealed class InkChunk
 {
@@ -42,7 +47,6 @@ internal sealed class InkChunk
         Geometry = null;
     }
 
-    /// <summary>需要时再构建几何（懒算，避免落笔时无谓重建）。</summary>
     public StreamGeometry? GetGeometry()
     {
         if (Geometry is not null)
@@ -52,7 +56,7 @@ internal sealed class InkChunk
 
         if (_points.Count == 1)
         {
-            return null; // 单点只要圆头，由调用方画圆
+            return null;
         }
 
         Geometry = Build(_points, _widths);
@@ -73,7 +77,6 @@ internal sealed class InkChunk
             context.DrawGeometry(brush, null, geometry);
         }
 
-        // 圆头笔帽：两端各补一个圆，多边形本身不用做端盖。
         context.DrawEllipse(brush, null, _points[0], _widths[0] / 2, _widths[0] / 2);
         context.DrawEllipse(brush, null, _points[^1], _widths[^1] / 2, _widths[^1] / 2);
     }
@@ -86,7 +89,6 @@ internal sealed class InkChunk
 
         for (var i = 0; i < n; i++)
         {
-            // 切线方向用前后邻居估，端点退回相邻点，避免零向量。
             var prev = points[Math.Max(0, i - 1)];
             var next = points[Math.Min(n - 1, i + 1)];
             var dx = next.X - prev.X;
@@ -106,8 +108,6 @@ internal sealed class InkChunk
         using (var ctx = geometry.Open())
         {
             ctx.BeginFigure(left[0], isFilled: true);
-
-            // 左岸正向
             for (var i = 0; i < n - 1; i++)
             {
                 ctx.QuadraticBezierTo(left[i], Mid(left[i], left[i + 1]));
@@ -116,7 +116,6 @@ internal sealed class InkChunk
             ctx.LineTo(left[n - 1]);
             ctx.LineTo(right[n - 1]);
 
-            // 右岸逆向
             for (var i = n - 1; i > 0; i--)
             {
                 ctx.QuadraticBezierTo(right[i], Mid(right[i], right[i - 1]));
@@ -133,7 +132,7 @@ internal sealed class InkChunk
 }
 
 /// <summary>一条完整笔迹：颜色 + 分块点集 + 命中测试。</summary>
-public sealed class InkStroke
+public sealed class InkStroke : IInkItem
 {
     private const int ChunkSize = 64;
     private const double MinPointDistance = 1.2;
@@ -158,14 +157,11 @@ public sealed class InkStroke
 
     public int PointCount { get; private set; } = 1;
 
-    public double LastWidth { get; private set; }
-
     public Point LastPoint => _tail.Last;
 
     public static InkStroke Start(Color color, double baseWidth, Point point, double width)
         => new(color, baseWidth, point, width);
 
-    /// <summary>追加一个采样点。返回 false 表示这个点被丢弃（距离上一次太近）。</summary>
     public bool AddPoint(Point point, double width)
     {
         var last = _tail.Last;
@@ -178,7 +174,6 @@ public sealed class InkStroke
 
         if (_tail.Count >= ChunkSize)
         {
-            // 已满的块从此不再改动（几何被缓存），新块从上一块的末点接着画，避免接缝。
             var carryWidth = _tail.LastWidth;
             _tail = new InkChunk();
             _tail.Add(last, carryWidth);
@@ -186,12 +181,10 @@ public sealed class InkStroke
         }
 
         _tail.Add(point, width);
-        LastWidth = width;
         PointCount++;
         return true;
     }
 
-    /// <summary>落笔结束：把尾块几何算一次并缓存。</summary>
     public void Finish()
     {
         for (var i = 0; i < _chunks.Count; i++)
@@ -208,10 +201,6 @@ public sealed class InkStroke
         }
     }
 
-    /// <summary>
-    /// 点是否命中这条笔迹。容差 = 橡皮半径 + 半线宽。
-    /// 逐段算距离（不是只看块端点），否则曲线段会漏擦。
-    /// </summary>
     public bool HitTest(Point point, double radius)
     {
         var tolerance = radius + BaseWidth / 2;
@@ -221,7 +210,7 @@ public sealed class InkStroke
             var points = _chunks[c].Points;
             if (points.Count == 1)
             {
-                if (DistanceToPoint(point, points[0]) <= tolerance)
+                if (InkGeometry.DistanceToPoint(point, points[0]) <= tolerance)
                 {
                     return true;
                 }
@@ -231,7 +220,7 @@ public sealed class InkStroke
 
             for (var i = 1; i < points.Count; i++)
             {
-                if (DistanceToSegment(point, points[i - 1], points[i]) <= tolerance)
+                if (InkGeometry.DistanceToSegment(point, points[i - 1], points[i]) <= tolerance)
                 {
                     return true;
                 }
@@ -240,44 +229,116 @@ public sealed class InkStroke
 
         return false;
     }
+}
 
-    /// <summary>笔迹是否与给定矩形有交集（粗筛用，减少逐段计算）。</summary>
-    public Rect GetBounds()
+/// <summary>几何图形（直线 / 矩形 / 椭圆），用等宽描边绘制。</summary>
+public sealed class InkShape : IInkItem
+{
+    public InkShape(InkShapeKind kind, Point start, Point end, Color color, double width)
     {
-        var minX = double.MaxValue;
-        var minY = double.MaxValue;
-        var maxX = double.MinValue;
-        var maxY = double.MinValue;
-        var maxWidth = BaseWidth;
-
-        foreach (var chunk in _chunks)
-        {
-            foreach (var p in chunk.Points)
-            {
-                minX = Math.Min(minX, p.X);
-                minY = Math.Min(minY, p.Y);
-                maxX = Math.Max(maxX, p.X);
-                maxY = Math.Max(maxY, p.Y);
-            }
-        }
-
-        if (minX > maxX)
-        {
-            return default;
-        }
-
-        var pad = maxWidth;
-        return new Rect(minX - pad, minY - pad, maxX - minX + pad * 2, maxY - minY + pad * 2);
+        Kind = kind;
+        Start = start;
+        End = end;
+        Color = color;
+        Width = width;
+        Pen = new Pen(new SolidColorBrush(color), width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
     }
 
-    private static double DistanceToPoint(Point a, Point b)
+    public InkShapeKind Kind { get; }
+
+    public Point Start { get; }
+
+    public Point End { get; }
+
+    public Color Color { get; }
+
+    public double Width { get; }
+
+    public IPen Pen { get; }
+
+    public void Draw(DrawingContext context)
+    {
+        switch (Kind)
+        {
+            case InkShapeKind.Line:
+                context.DrawLine(Pen, Start, End);
+                break;
+
+            case InkShapeKind.Rectangle:
+                context.DrawRectangle(null, Pen, NormalizedRect());
+                break;
+
+            case InkShapeKind.Ellipse:
+                var rect = NormalizedRect();
+                context.DrawEllipse(null, Pen, rect.Center, rect.Width / 2, rect.Height / 2);
+                break;
+        }
+    }
+
+    public bool HitTest(Point point, double radius)
+    {
+        var tolerance = radius + Width / 2;
+        switch (Kind)
+        {
+            case InkShapeKind.Line:
+                return InkGeometry.DistanceToSegment(point, Start, End) <= tolerance;
+
+            case InkShapeKind.Rectangle:
+                var r = NormalizedRect();
+                return InkGeometry.DistanceToSegment(point, r.TopLeft, r.TopRight) <= tolerance
+                       || InkGeometry.DistanceToSegment(point, r.TopRight, r.BottomRight) <= tolerance
+                       || InkGeometry.DistanceToSegment(point, r.BottomRight, r.BottomLeft) <= tolerance
+                       || InkGeometry.DistanceToSegment(point, r.BottomLeft, r.TopLeft) <= tolerance;
+
+            default:
+                // 椭圆：沿圆周采样 48 段近似（擦除容差本来就大，不必解方程）
+                var rect = NormalizedRect();
+                var cx = rect.Center.X;
+                var cy = rect.Center.Y;
+                var rx = rect.Width / 2;
+                var ry = rect.Height / 2;
+                var previous = new Point(cx + rx, cy);
+                for (var i = 1; i <= 48; i++)
+                {
+                    var angle = i * Math.PI * 2 / 48;
+                    var current = new Point(cx + rx * Math.Cos(angle), cy + ry * Math.Sin(angle));
+                    if (InkGeometry.DistanceToSegment(point, previous, current) <= tolerance)
+                    {
+                        return true;
+                    }
+
+                    previous = current;
+                }
+
+                return false;
+        }
+    }
+
+    public Rect NormalizedRect()
+    {
+        var x = Math.Min(Start.X, End.X);
+        var y = Math.Min(Start.Y, End.Y);
+        return new Rect(x, y, Math.Abs(End.X - Start.X), Math.Abs(End.Y - Start.Y));
+    }
+}
+
+public enum InkShapeKind
+{
+    Line,
+    Rectangle,
+    Ellipse,
+}
+
+internal static class InkGeometry
+{
+    public static double DistanceToPoint(Point a, Point b)
     {
         var dx = a.X - b.X;
         var dy = a.Y - b.Y;
         return Math.Sqrt(dx * dx + dy * dy);
     }
 
-    private static double DistanceToSegment(Point p, Point a, Point b)
+    public static double DistanceToSegment(Point p, Point a, Point b)
     {
         var abx = b.X - a.X;
         var aby = b.Y - a.Y;

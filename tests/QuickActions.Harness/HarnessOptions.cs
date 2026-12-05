@@ -15,6 +15,8 @@ internal sealed class HarnessOptions
     public bool InjectHotkey { get; private set; } = true;
     public string? InkOutputPath { get; private set; }
     public int ShowWhiteboardMs { get; private set; }
+    public bool SelfTestWhiteboard { get; private set; }
+    public string? WhiteboardShotPath { get; private set; }
     public bool Backdrop { get; private set; } = true;
     public string? LogPath { get; private set; }
     public string? ConfigFolder { get; private set; }
@@ -53,6 +55,12 @@ internal sealed class HarnessOptions
                     break;
                 case "--selftest-ink":
                     if (i + 1 < args.Length) options.InkOutputPath = args[++i];
+                    break;
+                case "--selftest-whiteboard":
+                    options.SelfTestWhiteboard = true;
+                    break;
+                case "--whiteboard-shot":
+                    if (i + 1 < args.Length) options.WhiteboardShotPath = args[++i];
                     break;
                 case "--show-whiteboard":
                     if (i + 1 < args.Length && int.TryParse(args[++i], out var showMs)) options.ShowWhiteboardMs = showMs;

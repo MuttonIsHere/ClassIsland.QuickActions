@@ -667,7 +667,7 @@ public partial class SidebarWindow : Window
         UpdateWhiteboardAction();
 
         StatusText.Text = _whiteboard.IsPenMode
-            ? $"白板已开启：画布已接管输入（{_whiteboard.StrokeCount} 条笔迹）"
+            ? $"白板已开启：画布已接管输入（{_whiteboard.ItemCount} 条笔迹）"
             : "已退出画笔模式：批注保留，画布已恢复点击穿透";
     }
 
@@ -681,7 +681,7 @@ public partial class SidebarWindow : Window
 
         var active = _whiteboard.IsPenMode;
         action.Title = active ? "退出白板" : "白板批注";
-        action.Subtitle = active ? $"{_whiteboard.StrokeCount} 条笔迹 · 点击结束" : "画笔 / 橡皮 / 三档粗细";
+        action.Subtitle = active ? $"{_whiteboard.ItemCount} 条笔迹 · 点击结束" : "画笔 / 橡皮 / 三档粗细";
         action.IsActive = active;
         action.Accent = Brush.Parse(active ? "#FFC46B" : "#B79CFF");
     }

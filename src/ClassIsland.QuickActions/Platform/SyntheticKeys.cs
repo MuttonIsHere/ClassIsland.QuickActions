@@ -22,6 +22,49 @@ public static class SyntheticKeys
     private const int VkMenu = 0x12;
     private const int VkLWin = 0x5B;
 
+    /// <summary>把光标移到屏幕坐标（物理像素）。</summary>
+    public static void MoveCursor(int x, int y) => NativeMethods.SetCursorPos(x, y);
+
+    /// <summary>在屏幕坐标处点一下左键。</summary>
+    public static void SendClick(int x, int y)
+    {
+        NativeMethods.SetCursorPos(x, y);
+        Thread.Sleep(30);
+        NativeMethods.mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); // LEFTDOWN
+        Thread.Sleep(40);
+        NativeMethods.mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); // LEFTUP
+    }
+
+    /// <summary>按住左键从 from 拖到 to（屏幕物理像素），steps 控制采样密度。</summary>
+    public static void SendDrag(int x1, int y1, int x2, int y2, int steps = 18, int stepDelayMs = 12)
+    {
+        steps = Math.Max(2, steps);
+        NativeMethods.SetCursorPos(x1, y1);
+        Thread.Sleep(40);
+
+        NativeMethods.mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); // LEFTDOWN
+
+        for (var i = 1; i <= steps; i++)
+        {
+            var t = (double)i / steps;
+            var x = (int)Math.Round(x1 + (x2 - x1) * t);
+            var y = (int)Math.Round(y1 + (y2 - y1) * t);
+            NativeMethods.SetCursorPos(x, y);
+            Thread.Sleep(stepDelayMs);
+        }
+
+        Thread.Sleep(40);
+        NativeMethods.mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); // LEFTUP
+    }
+
+    /// <summary>模拟按下并松开一个键。</summary>
+    public static void SendKey(int virtualKey)
+    {
+        NativeMethods.keybd_event((byte)virtualKey, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(40);
+        NativeMethods.keybd_event((byte)virtualKey, 0, KeyUpFlag, UIntPtr.Zero);
+    }
+
     /// <summary>模拟按下系统静音键（VK_VOLUME_MUTE）。</summary>
     public static void SendVolumeMute()
     {

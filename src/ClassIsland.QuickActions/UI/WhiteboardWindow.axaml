@@ -12,29 +12,213 @@
         Background="Transparent"
         TransparencyLevelHint="Transparent"
         Cursor="Cross"
-        Focusable="True"
-        PointerPressed="OnPointerPressed"
-        PointerMoved="OnPointerMoved"
-        PointerReleased="OnPointerReleased"
-        PointerCaptureLost="OnPointerCaptureLost"
-        PointerExited="OnPointerExited">
+        Focusable="True">
 
   <!--
-    全屏画布窗口。两条形态：
-      · 画笔模式：去掉 WS_EX_TRANSPARENT，接管鼠标/触摸，画；
-      · 非画笔模式：加上 WS_EX_TRANSPARENT，整块窗口对点击透明，PPT / ClassIsland 照常可点。
-    窗口本身永远置顶且不抢焦点（WS_EX_NOACTIVATE），所以批注能一直浮在课件上。
+    v0.3.1 结构性修复：工具栏搬进本窗口，不再是一个独立窗口。
+    v0.3.0 的卡死根因就是「画布窗口全屏置顶 + 工具栏在另一个窗口」，一旦工具栏被画布压住，
+    屏幕上就没有任何可点的退出通道。现在工具栏是同一个窗口里的兄弟控件（Grid 上层），
+    不存在跨窗口 z-order 竞争；再叠加双 Esc 与右下角红叉两道物理后门。
+
+    画布（InkCanvas）铺满整个 Grid —— 工具栏下方也是画布，折叠工具栏后那块照样能画。
   -->
 
-  <Grid>
+  <Grid x:Name="RootGrid">
     <ui:InkCanvas x:Name="Surface" />
 
-    <!-- 模式提示条（只在小提示用，不挡画布） -->
-    <Border x:Name="ModeBanner" IsVisible="False"
-            HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,92,0,0"
-            Background="#E6101A26" BorderBrush="#33FFFFFF" BorderThickness="1"
-            CornerRadius="12" Padding="14,8" IsHitTestVisible="False">
-      <TextBlock x:Name="ModeBannerText" Text="画笔模式" FontSize="13" Foreground="#CFE3F5" />
+    <!-- ═══ 工具栏（同一窗口内的高层叠放）═══ -->
+    <Border x:Name="Toolbar"
+            HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0"
+            Background="#F2121D2A" CornerRadius="16"
+            BorderBrush="#26FFFFFF" BorderThickness="1"
+            BoxShadow="0 10 30 0 #59000000"
+            Padding="12,9">
+      <StackPanel Spacing="8">
+
+        <!-- 第一行：颜色 + 笔型 -->
+        <StackPanel Orientation="Horizontal" Spacing="7">
+          <Border x:Name="ChipRed" Classes="color" Background="#FF3B30" Tag="#FF3B30" PointerPressed="OnColorPressed" ToolTip.Tip="红" />
+          <Border x:Name="ChipBlue" Classes="color" Background="#0A84FF" Tag="#0A84FF" PointerPressed="OnColorPressed" ToolTip.Tip="蓝" />
+          <Border x:Name="ChipBlack" Classes="color" Background="#1C1C1E" Tag="#1C1C1E" PointerPressed="OnColorPressed" ToolTip.Tip="黑" />
+          <Border x:Name="ChipGreen" Classes="color" Background="#30D158" Tag="#30D158" PointerPressed="OnColorPressed" ToolTip.Tip="绿" />
+          <Border x:Name="ChipYellow" Classes="color" Background="#FFD60A" Tag="#FFD60A" PointerPressed="OnColorPressed" ToolTip.Tip="黄" />
+
+          <Border x:Name="ChipCustom" Width="30" Height="30" CornerRadius="15"
+                  BorderBrush="#33FFFFFF" BorderThickness="1.5" Cursor="Hand"
+                  PointerPressed="OnCustomColorPressed" ToolTip.Tip="自定义颜色">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                <GradientStop Color="#FF3B30" Offset="0" />
+                <GradientStop Color="#FFD60A" Offset="0.35" />
+                <GradientStop Color="#30D158" Offset="0.6" />
+                <GradientStop Color="#0A84FF" Offset="0.85" />
+                <GradientStop Color="#BF5AF2" Offset="1" />
+              </LinearGradientBrush>
+            </Border.Background>
+          </Border>
+
+          <Border Width="1" Height="26" Background="#22FFFFFF" Margin="4,0" />
+
+          <!-- 笔型：普通 / 荧光笔 / 粉笔 -->
+          <Border x:Name="StyleNormal" Classes="tool" Tag="normal" PointerPressed="OnStylePressed" ToolTip.Tip="普通笔">
+            <Path Data="M4,20 L5.6,15.4 L16,5 L19,8 L8.6,18.4 Z M14,7 L17,10"
+                  Stroke="#E8F2FF" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"
+                  Stretch="Uniform" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <Border x:Name="StyleHighlighter" Classes="tool" Tag="highlighter" PointerPressed="OnStylePressed" ToolTip.Tip="荧光笔（半透明加粗）">
+            <Path Data="M5,19 L6,15 L15,6 L18,9 L9,18 Z M4,21 H20"
+                  Stroke="#FFE066" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                  Stretch="Uniform" Width="19" Height="19" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <Border x:Name="StyleChalk" Classes="tool" Tag="chalk" PointerPressed="OnStylePressed" ToolTip.Tip="粉笔（纯白）">
+            <Path Data="M7,17 L14,10 L18,14 L12,20 L8,20 Z M4,21 H20"
+                  Stroke="#F2F7FD" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                  Stretch="Uniform" Width="19" Height="19" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </StackPanel>
+
+        <!-- 第二行：粗细 / 图形 / 历史 / 工具 -->
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Border x:Name="WidthThin" Classes="tool" Tag="0" PointerPressed="OnWidthPressed" ToolTip.Tip="细">
+            <Border Height="2" Width="22" CornerRadius="1" Background="#E8F2FF" VerticalAlignment="Center" HorizontalAlignment="Center" />
+          </Border>
+          <Border x:Name="WidthMedium" Classes="tool" Tag="1" PointerPressed="OnWidthPressed" ToolTip.Tip="中">
+            <Border Height="4.5" Width="22" CornerRadius="2" Background="#E8F2FF" VerticalAlignment="Center" HorizontalAlignment="Center" />
+          </Border>
+          <Border x:Name="WidthThick" Classes="tool" Tag="2" PointerPressed="OnWidthPressed" ToolTip.Tip="粗">
+            <Border Height="7.5" Width="22" CornerRadius="3" Background="#E8F2FF" VerticalAlignment="Center" HorizontalAlignment="Center" />
+          </Border>
+
+          <Border Width="1" Height="24" Background="#22FFFFFF" Margin="3,0" />
+
+          <!-- 几何图形 -->
+          <Border x:Name="ShapeLine" Classes="tool" Tag="line" PointerPressed="OnShapePressed" ToolTip.Tip="直线（按住 Shift 吸附 45°）">
+            <Path Data="M4,20 L20,4" Stroke="#9FB4C9" StrokeThickness="1.8" StrokeLineCap="Round"
+                  Stretch="Uniform" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <Border x:Name="ShapeRectangle" Classes="tool" Tag="rect" PointerPressed="OnShapePressed" ToolTip.Tip="矩形（按住 Shift 变正方形）">
+            <Path Data="M4,6 H20 V18 H4 Z" Stroke="#9FB4C9" StrokeThickness="1.8" StrokeJoin="Round"
+                  Stretch="Uniform" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <Border x:Name="ShapeEllipse" Classes="tool" Tag="ellipse" PointerPressed="OnShapePressed" ToolTip.Tip="椭圆（按住 Shift 变正圆）">
+            <Path Data="M12,6 A8,6 0 1 1 11.9,6 Z" Stroke="#9FB4C9" StrokeThickness="1.8"
+                  Stretch="Uniform" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+
+          <Border Width="1" Height="24" Background="#22FFFFFF" Margin="3,0" />
+
+          <!-- 撤销 / 重做 -->
+          <Border x:Name="UndoButton" Classes="tool" PointerPressed="OnUndoPressed" ToolTip.Tip="撤销（Ctrl+Z）">
+            <Path Data="M9,7 L4,12 L9,17 M4,12 H14 A5,5 0 0 1 14,22"
+                  Stroke="#BBD9FF" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                  Stretch="Uniform" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <Border x:Name="RedoButton" Classes="tool" PointerPressed="OnRedoPressed" ToolTip.Tip="重做（Ctrl+Y）">
+            <Path Data="M15,7 L20,12 L15,17 M20,12 H10 A5,5 0 0 0 10,22"
+                  Stroke="#BBD9FF" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                  Stretch="Uniform" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+
+          <Border Width="1" Height="24" Background="#22FFFFFF" Margin="3,0" />
+
+          <Border x:Name="EraserButton" Classes="tool" PointerPressed="OnEraserPressed" ToolTip.Tip="橡皮（单击点擦，双击滑动清除）">
+            <Path Data="M4,16 L12,8 L18,14 L12,20 L6,20 Z M6,20 L3,21"
+                  Stroke="#FFC46B" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                  Stretch="Uniform" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <Border x:Name="ClearButton" Classes="tool" PointerPressed="OnClearPressed" ToolTip.Tip="清空（可撤销）">
+            <Path Data="M6,7 H18 M9,7 V4.5 H15 V7 M8,7 V20 H16 V7 M11,10 V17 M13,10 V17"
+                  Stroke="#9FB4C9" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"
+                  Stretch="Uniform" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+
+          <Border Width="1" Height="24" Background="#22FFFFFF" Margin="3,0" />
+
+          <Border x:Name="CollapseButton" Classes="tool" PointerPressed="OnCollapsePressed" ToolTip.Tip="收起工具栏">
+            <Path Data="M6,10 L12,16 L18,10" Stroke="#9FB4C9" StrokeThickness="1.8"
+                  StrokeLineCap="Round" StrokeJoin="Round"
+                  Stretch="Uniform" Width="14" Height="9" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <Border x:Name="ExitButton" Classes="tool" PointerPressed="OnExitPressed" ToolTip.Tip="退出画笔模式（或连按两次 Esc）">
+            <Path Data="M6,6 L18,18 M18,6 L6,18" Stroke="#FF9B9B" StrokeThickness="1.9" StrokeLineCap="Round"
+                  Stretch="Uniform" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </StackPanel>
+      </StackPanel>
     </Border>
+
+    <!-- 折叠后的小图标 -->
+    <Border x:Name="ToolbarMini" IsVisible="False"
+            Width="46" Height="46" CornerRadius="14"
+            HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0"
+            Background="#E6121D2A" BorderBrush="#33FFFFFF" BorderThickness="1"
+            BoxShadow="0 8 20 0 #55000000"
+            Cursor="Hand" PointerPressed="OnExpandPressed" ToolTip.Tip="展开工具栏">
+      <Path Data="M4,20 L5.6,15.4 L16,5 L19,8 L8.6,18.4 Z"
+            Stroke="#BBD9FF" StrokeThickness="1.7" StrokeJoin="Round"
+            Stretch="Uniform" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Border>
+
+    <!-- ═══ 物理后门：右下角红叉（永远在最上层）═══ -->
+    <Border x:Name="CornerExit"
+            Width="48" Height="48" CornerRadius="14"
+            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,16,16"
+            Background="#B3C0261F" BorderBrush="#80FF9B9B" BorderThickness="1"
+            Cursor="Hand" Opacity="0.55"
+            PointerPressed="OnExitPressed" ToolTip.Tip="退出画笔模式">
+      <Path Data="M6,6 L18,18 M18,6 L6,18" Stroke="#FFF0F0" StrokeThickness="2.2" StrokeLineCap="Round"
+            Stretch="Uniform" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Border>
+
+    <!-- 模式提示 -->
+    <Border x:Name="ModeBanner" IsVisible="False"
+            HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,124,0,0"
+            Background="#E6101A26" BorderBrush="#33FFFFFF" BorderThickness="1"
+            CornerRadius="10" Padding="12,6" IsHitTestVisible="False">
+      <TextBlock x:Name="ModeBannerText" Text="" FontSize="12" Foreground="#CFE3F5" />
+    </Border>
+
+    <!-- 自定义颜色 -->
+    <Popup x:Name="PalettePopup" IsLightDismissEnabled="True" Placement="Bottom">
+      <Border Background="#F5121D2A" CornerRadius="14" BorderBrush="#26FFFFFF" BorderThickness="1"
+              Padding="12" BoxShadow="0 10 26 0 #66000000">
+        <StackPanel Spacing="8">
+          <TextBlock Text="自定义颜色" FontSize="12" Foreground="#8FA6BC" />
+          <WrapPanel x:Name="PaletteHost" Width="196" ItemWidth="46" ItemHeight="34" />
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBox x:Name="HexBox" Width="118" Height="30" FontSize="12"
+                     Watermark="#RRGGBB" Background="#14FFFFFF" BorderThickness="1"
+                     BorderBrush="#26FFFFFF" Foreground="#EAF3FF" />
+            <Border Background="#1F4C8FE0" BorderBrush="#553D9BEA" BorderThickness="1"
+                    CornerRadius="8" Padding="12,5" Cursor="Hand" PointerPressed="OnApplyHexPressed">
+              <TextBlock Text="应用" FontSize="12" Foreground="#BBD9FF" />
+            </Border>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Popup>
   </Grid>
+
+  <Window.Styles>
+    <Style Selector="Border.color">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="15" />
+      <Setter Property="BorderThickness" Value="2.5" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.tool">
+      <Setter Property="Width" Value="36" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Background" Value="#12FFFFFF" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="#1FFFFFFF" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.tool:pointerover">
+      <Setter Property="Background" Value="#22FFFFFF" />
+    </Style>
+  </Window.Styles>
 </Window>

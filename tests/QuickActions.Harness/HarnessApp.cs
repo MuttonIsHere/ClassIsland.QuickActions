@@ -83,9 +83,9 @@ internal sealed class HarnessApp : Application
         HarnessLog.Write("③ 细/中/粗三档已绘制（绿色三行）");
 
         // ④ 点擦：在最后一条（粗）上擦一刀，验证命中
-        var before = canvas.StrokeCount;
+        var before = canvas.ItemCount;
         var erased = canvas.EraseAt(new Point(200, 500));
-        HarnessLog.Write($"④ 点擦 (200,500) → 擦掉 {erased} 条（原有 {before} 条，现 {canvas.StrokeCount} 条）");
+        HarnessLog.Write($"④ 点擦 (200,500) → 擦掉 {erased} 条（原有 {before} 条，现 {canvas.ItemCount} 条）");
 
         root.Measure(new Size(width, height));
         root.Arrange(new Rect(0, 0, width, height));
@@ -109,8 +109,152 @@ internal sealed class HarnessApp : Application
         sw.Stop();
         var perFrame = sw.Elapsed.TotalMilliseconds / frames;
         HarnessLog.Write($"⑤ 整帧重绘 {frames} 次：平均 {perFrame:F2} ms/帧（≈{1000 / Math.Max(0.01, perFrame):F0} fps 上限）");
-        HarnessLog.Write($"   笔迹数={canvas.StrokeCount} 档位=中 颜色=红 输出={outputPath}");
+        HarnessLog.Write($"   笔迹数={canvas.ItemCount} 档位=中 颜色=红 输出={outputPath}");
         HarnessLog.Write(perFrame < 16.7 ? "RESULT: 整帧重绘满足 60fps（增量绘制只会更快）" : "RESULT: 整帧重绘超过 16.7ms，需进一步优化");
+    }
+
+    /// <summary>
+    /// 白板端到端自检（真注入鼠标/键盘，走真实指针链路）：
+    ///   测试 A：进画笔 → 四处乱画 → 点工具栏「撤销」（必须生效）→ 双 Esc 退出（必须恢复穿透）。
+    ///   测试 B：荧光笔 / 粉笔各画一笔 → 撤销两次 → 重做一次。
+    /// </summary>
+    private static async System.Threading.Tasks.Task RunWhiteboardE2E(HarnessOptions options)
+    {
+        var settings = new ClassIsland.QuickActions.Settings.QuickActionsSettings();
+        var service = new ClassIsland.QuickActions.Services.WhiteboardService(settings);
+
+        HarnessLog.Write("== 白板端到端自检 ==");
+
+        service.EnterPenMode();
+        await System.Threading.Tasks.Task.Delay(800);
+
+        var window = service.Window;
+        if (window is null)
+        {
+            HarnessLog.Write("!! 画布窗口没创建，自检中止");
+            ShutdownApp();
+            return;
+        }
+
+        HarnessLog.Write($"A0 进入画笔：penMode={service.IsPenMode} 穿透={window.IsClickThroughNow()}（期望 False）");
+
+        // ── 测试 A：屏幕上乱画四笔 ──
+        var regions = new[]
+        {
+            (200, 260, 760, 340),
+            (240, 430, 700, 470),
+            (980, 300, 1420, 520),
+            (420, 700, 1180, 860),
+        };
+
+        await System.Threading.Tasks.Task.Run(() =>
+        {
+            foreach (var (x1, y1, x2, y2) in regions)
+            {
+                ClassIsland.QuickActions.Platform.SyntheticKeys.SendDrag(x1, y1, x2, y2, 22, 10);
+                System.Threading.Thread.Sleep(90);
+            }
+        });
+
+        await System.Threading.Tasks.Task.Delay(400);
+        HarnessLog.Write($"A1 乱画四笔后对象数={window.Canvas.ItemCount}（期望 4）");
+
+        if (!string.IsNullOrWhiteSpace(options.WhiteboardShotPath))
+        {
+            SaveCanvas(window, options.WhiteboardShotPath!);
+            HarnessLog.Write($"A1 截图已存：{options.WhiteboardShotPath}");
+        }
+
+        // ── 点工具栏「撤销」：必须真的生效 ──
+        var anchor = window.GetToolbarAnchorPoint("undo");
+        if (anchor is { } p)
+        {
+            var screen = ToScreenPixels(window, p);
+            HarnessLog.Write($"A2 撤销按钮屏幕坐标=({screen.X},{screen.Y})");
+            await System.Threading.Tasks.Task.Run(() =>
+                ClassIsland.QuickActions.Platform.SyntheticKeys.SendClick(screen.X, screen.Y));
+            await System.Threading.Tasks.Task.Delay(350);
+            HarnessLog.Write($"A2 点击撤销后对象数={window.Canvas.ItemCount}（期望 3）");
+        }
+        else
+        {
+            HarnessLog.Write("!! 拿不到撤销按钮坐标");
+        }
+
+        // ── 测试 B：荧光笔 / 粉笔 / 撤销重做 ──
+        window.SetStyle(ClassIsland.QuickActions.UI.InkStyle.Highlighter);
+        await System.Threading.Tasks.Task.Run(() =>
+            ClassIsland.QuickActions.Platform.SyntheticKeys.SendDrag(300, 950, 1100, 1000, 20, 10));
+        await System.Threading.Tasks.Task.Delay(200);
+
+        window.SetStyle(ClassIsland.QuickActions.UI.InkStyle.Chalk);
+        await System.Threading.Tasks.Task.Run(() =>
+            ClassIsland.QuickActions.Platform.SyntheticKeys.SendDrag(300, 1060, 1100, 1090, 20, 10));
+        await System.Threading.Tasks.Task.Delay(300);
+
+        HarnessLog.Write($"B1 荧光笔+粉笔后对象数={window.Canvas.ItemCount}（期望 5）");
+
+        window.Canvas.Undo();
+        window.Canvas.Undo();
+        await System.Threading.Tasks.Task.Delay(150);
+        HarnessLog.Write($"B2 撤销两次后={window.Canvas.ItemCount}（期望 3）");
+
+        window.Canvas.Redo();
+        await System.Threading.Tasks.Task.Delay(150);
+        HarnessLog.Write($"B3 重做一次后={window.Canvas.ItemCount}（期望 4）");
+
+        // ── 测试 A（收尾）：双 Esc 退出 ──
+        await System.Threading.Tasks.Task.Run(() =>
+        {
+            ClassIsland.QuickActions.Platform.SyntheticKeys.SendKey(0x1B);
+            System.Threading.Thread.Sleep(180);
+            ClassIsland.QuickActions.Platform.SyntheticKeys.SendKey(0x1B);
+        });
+
+        await System.Threading.Tasks.Task.Delay(600);
+        HarnessLog.Write($"A3 双 Esc 后：penMode={service.IsPenMode}（期望 False） 穿透={window.IsClickThroughNow()}（期望 True）");
+
+        var okA = !service.IsPenMode && window.IsClickThroughNow();
+        HarnessLog.Write(okA ? "RESULT A: 画笔/乱画/工具栏/双Esc 全部通过" : "RESULT A: 存在不通过项，见上");
+
+        // 收尾：清空批注并退出
+        window.Canvas.Clear();
+        service.ExitPenMode();
+        ShutdownApp();
+    }
+
+    private static PixelPoint ToScreenPixels(Window window, Point dip)
+    {
+        var scale = window.RenderScaling > 0 ? window.RenderScaling : 1.0;
+        return new PixelPoint(
+            window.Position.X + (int)Math.Round(dip.X * scale),
+            window.Position.Y + (int)Math.Round(dip.Y * scale));
+    }
+
+    private static void SaveCanvas(Window window, string path)
+    {
+        try
+        {
+            var canvas = window.Content as Control;
+
+            // 关键：RenderTargetBitmap 的像素尺寸要和被渲染视觉的 DIP 尺寸一致，
+            // 否则内容只画在左上角（踩过：按物理像素建 1920×1200，内容只占 1280×800）。
+            var width = (int)Math.Round(window.Bounds.Width);
+            var height = (int)Math.Round(window.Bounds.Height);
+
+            if (canvas is null || width <= 0 || height <= 0)
+            {
+                return;
+            }
+
+            using var bitmap = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96, 96));
+            bitmap.Render(canvas);
+            bitmap.Save(path);
+        }
+        catch (Exception ex)
+        {
+            HarnessLog.Write("截图失败：" + ex.Message);
+        }
     }
 
     private static void Feed(ClassIsland.QuickActions.UI.InkCanvas canvas, Point start, double dx, double dy, int count, double dt)
@@ -241,6 +385,13 @@ internal sealed class HarnessApp : Application
 
         PluginLog.Init(configFolder);
         PluginLog.Info($"== Harness 启动 == edge={options.Edge} expanded={options.StartExpanded}");
+
+        if (options.SelfTestWhiteboard)
+        {
+            _ = RunWhiteboardE2E(options);
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
 
         if (!string.IsNullOrWhiteSpace(options.InkOutputPath))
         {

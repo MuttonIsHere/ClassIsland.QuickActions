@@ -1,12 +1,15 @@
-// ─── 画布控件：笔迹集合 + 实时笔 + 橡皮 ───────────────────────────────────
+// ─── 画布控件：笔迹/图形集合 + 实时笔 + 橡皮 + 撤销重做 ───────────────────
 // 性能设计（对应「禁止高频全量重绘」这条红线）：
-//   · 笔迹几何**按块缓存**（InkChunk 封口后几何只算一次），每帧只是把缓存的
-//     StreamGeometry 画一遍，不重新三角化、不重新分配；
+//   · 笔迹几何按块缓存（InkChunk 封口后只算一次），每帧只画缓存好的 StreamGeometry；
 //   · 落笔过程中只有「尾块」几何会重建，最多 64 个点；
-//   · 采样点做了 1.2px 去抖，避免触摸屏高频抖动把点数刷爆。
+//   · 采样点 1.2px 去抖 + 线宽一阶低通，避免触摸抖动把点数刷爆。
 //
-// 这个控件不做任何窗口/穿透相关的事，只负责画；穿透由 WhiteboardWindow 用
-// WS_EX_TRANSPARENT 控制。
+// v0.3.1 新增：
+//   · 三种笔：普通 / 荧光笔（半透明加粗）/ 粉笔（纯白）；
+//   · 撤销重做（新增、擦除、清空都可撤销）；
+//   · 直线 / 矩形 / 椭圆，按住 Shift 约束为正方/正圆/45°。
+//
+// 这个控件不做任何窗口/穿透相关的事，只负责画；穿透由 WhiteboardWindow 控制。
 
 using System;
 using System.Collections.Generic;
@@ -22,18 +25,33 @@ public enum InkTool
     Pen,
     Eraser,
     SlideEraser,
+    Line,
+    Rectangle,
+    Ellipse,
+}
+
+public enum InkStyle
+{
+    Normal,
+    Highlighter,
+    Chalk,
 }
 
 public sealed class InkCanvas : Control
 {
     public const double EraserRadius = 16;
 
-    private readonly List<InkStroke> _strokes = new();
-    private readonly List<Point> _eraseTrail = new();
+    private readonly List<IInkItem> _items = new();
+    private readonly Stack<InkAction> _undo = new();
+    private readonly Stack<InkAction> _redo = new();
     private readonly Pen _eraserPen = new(new SolidColorBrush(Color.FromArgb(200, 255, 196, 107)), 1.6);
 
     private InkStroke? _live;
+    private InkShape? _preview;
+    private Point _shapeStart;
+
     private InkTool _tool = InkTool.Pen;
+    private InkStyle _style = InkStyle.Normal;
     private Color _color = Color.Parse("#FF3B30");
     private int _widthLevel = 1;
 
@@ -42,28 +60,49 @@ public sealed class InkCanvas : Control
     private Point _cursor;
     private bool _cursorVisible;
 
-    /// <summary>笔迹数量（状态栏/诊断用）。</summary>
-    public int StrokeCount => _strokes.Count;
+    public int ItemCount => _items.Count;
 
-    /// <summary>落笔开始 / 结束、笔迹被擦除或清空时触发。</summary>
     public event Action? StrokesChanged;
 
+    public event Action? HistoryChanged;
+
     public InkTool Tool => _tool;
+
+    public InkStyle Style => _style;
 
     public Color Color => _color;
 
     public int WidthLevel => _widthLevel;
 
-    public double BaseWidth => InkWidth.BaseWidthFor(_widthLevel);
+    public bool CanUndo => _undo.Count > 0;
+
+    public bool CanRedo => _redo.Count > 0;
+
+    /// <summary>实际用于落笔的基础线宽（含笔型倍率）。</summary>
+    public double EffectiveBaseWidth => InkWidth.BaseWidthFor(_widthLevel) * (_style switch
+    {
+        InkStyle.Highlighter => 2.6,
+        InkStyle.Chalk => 1.15,
+        _ => 1.0,
+    });
+
+    /// <summary>实际用于落笔的颜色（荧光笔半透明、粉笔纯白）。</summary>
+    public Color EffectiveColor => _style switch
+    {
+        InkStyle.Chalk => Color.FromArgb(255, 255, 255, 255),
+        InkStyle.Highlighter => Color.FromArgb(88, _color.R, _color.G, _color.B),
+        _ => Color.FromArgb(255, _color.R, _color.G, _color.B),
+    };
 
     public void SetTool(InkTool tool)
     {
         _tool = tool;
-        if (tool == InkTool.Pen)
-        {
-            _eraseTrail.Clear();
-        }
+        InvalidateVisual();
+    }
 
+    public void SetStyle(InkStyle style)
+    {
+        _style = style;
         InvalidateVisual();
     }
 
@@ -83,10 +122,10 @@ public sealed class InkCanvas : Control
 
     public void BeginStroke(Point point, double pressure, double timestampMs)
     {
-        var width = InkWidth.Compute(BaseWidth, 0, pressure);
+        var width = InkWidth.Compute(EffectiveBaseWidth, 0, pressure);
         _smoothedWidth = width;
         _lastTimestamp = timestampMs;
-        _live = InkStroke.Start(_color, BaseWidth, point, width);
+        _live = InkStroke.Start(EffectiveColor, EffectiveBaseWidth, point, width);
         InvalidateVisual();
     }
 
@@ -103,11 +142,8 @@ public sealed class InkCanvas : Control
         var dy = point.Y - last.Y;
         var distance = Math.Sqrt(dx * dx + dy * dy);
 
-        // 速度：像素/毫秒
         var speed = distance / dt;
-        var target = InkWidth.Compute(BaseWidth, speed, pressure);
-
-        // 一阶低通：避免线宽随抖动跳变
+        var target = InkWidth.Compute(EffectiveBaseWidth, speed, pressure);
         _smoothedWidth += (target - _smoothedWidth) * 0.35;
 
         if (_live.AddPoint(point, _smoothedWidth))
@@ -125,70 +161,222 @@ public sealed class InkCanvas : Control
         }
 
         _live.Finish();
-        _strokes.Add(_live);
+        Commit(_live);
         _live = null;
-        StrokesChanged?.Invoke();
         InvalidateVisual();
     }
 
-    // ── 橡皮 ──────────────────────────────────────────────────────────────
+    // ── 图形 ──────────────────────────────────────────────────────────────
 
-    /// <summary>擦掉命中的笔迹，返回被擦掉的条数。</summary>
-    public int EraseAt(Point point)
+    public void BeginShape(Point start)
     {
-        var removed = 0;
-        for (var i = _strokes.Count - 1; i >= 0; i--)
-        {
-            if (_strokes[i].HitTest(point, EraserRadius))
-            {
-                _strokes.RemoveAt(i);
-                removed++;
-            }
-        }
-
-        if (removed > 0)
-        {
-            StrokesChanged?.Invoke();
-            InvalidateVisual();
-        }
-
-        return removed;
+        _shapeStart = start;
+        _preview = new InkShape(ShapeKindFor(_tool), start, start, EffectiveColor, Math.Max(1.5, EffectiveBaseWidth * 0.55));
+        InvalidateVisual();
     }
 
-    /// <summary>滑动擦除：沿上一点到当前点这一小段扫过的笔迹整条删除。</summary>
-    public int EraseAlong(Point from, Point to)
+    public void UpdateShape(Point end, bool constrain)
     {
-        var removed = 0;
-        for (var i = _strokes.Count - 1; i >= 0; i--)
-        {
-            var stroke = _strokes[i];
-            if (stroke.HitTest(from, EraserRadius) || stroke.HitTest(to, EraserRadius) || stroke.HitTest(Mid(from, to), EraserRadius))
-            {
-                _strokes.RemoveAt(i);
-                removed++;
-            }
-        }
-
-        if (removed > 0)
-        {
-            StrokesChanged?.Invoke();
-            InvalidateVisual();
-        }
-
-        return removed;
-    }
-
-    public void Clear()
-    {
-        if (_strokes.Count == 0 && _live is null)
+        if (_preview is null)
         {
             return;
         }
 
-        _strokes.Clear();
-        _live = null;
+        var constrained = constrain ? Constrain(_shapeStart, end, _preview.Kind) : end;
+        _preview = new InkShape(_preview.Kind, _preview.Start, constrained, _preview.Color, _preview.Width);
+        InvalidateVisual();
+    }
+
+    public void CommitShape()
+    {
+        if (_preview is null)
+        {
+            return;
+        }
+
+        var preview = _preview;
+        _preview = null;
+
+        var rect = preview.NormalizedRect();
+        var tooSmall = preview.Kind == InkShapeKind.Line
+            ? InkGeometry.DistanceToPoint(preview.Start, preview.End) < 6
+            : rect.Width < 6 && rect.Height < 6;
+
+        if (tooSmall)
+        {
+            InvalidateVisual();
+            return;
+        }
+
+        Commit(preview);
+        InvalidateVisual();
+    }
+
+    private static InkShapeKind ShapeKindFor(InkTool tool) => tool switch
+    {
+        InkTool.Rectangle => InkShapeKind.Rectangle,
+        InkTool.Ellipse => InkShapeKind.Ellipse,
+        _ => InkShapeKind.Line,
+    };
+
+    /// <summary>Shift 约束：直线吸到 45°，矩形/椭圆变正方/正圆。</summary>
+    private static Point Constrain(Point start, Point end, InkShapeKind kind)
+    {
+        var dx = end.X - start.X;
+        var dy = end.Y - start.Y;
+
+        if (kind == InkShapeKind.Line)
+        {
+            var length = Math.Sqrt(dx * dx + dy * dy);
+            var angle = Math.Atan2(dy, dx);
+            var snapped = Math.Round(angle / (Math.PI / 4)) * (Math.PI / 4);
+            return new Point(start.X + length * Math.Cos(snapped), start.Y + length * Math.Sin(snapped));
+        }
+
+        var side = Math.Max(Math.Abs(dx), Math.Abs(dy));
+        return new Point(
+            start.X + (dx < 0 ? -side : side),
+            start.Y + (dy < 0 ? -side : side));
+    }
+
+    private void Commit(IInkItem item)
+    {
+        _items.Add(item);
+        PushAction(
+            undo: () => _items.Remove(item),
+            redo: () => _items.Add(item));
+        StrokesChanged?.Invoke();
+    }
+
+    // ── 橡皮 ──────────────────────────────────────────────────────────────
+
+    public int EraseAt(Point point)
+    {
+        var removed = CollectAt(point);
+        return ApplyErase(removed);
+    }
+
+    /// <summary>滑动擦除：沿上一点到当前点扫过的笔迹整条删除。</summary>
+    public int EraseAlong(Point from, Point to)
+    {
+        var mid = new Point((from.X + to.X) / 2, (from.Y + to.Y) / 2);
+        var removed = new List<(int Index, IInkItem Item)>();
+
+        for (var i = _items.Count - 1; i >= 0; i--)
+        {
+            var item = _items[i];
+            if (item.HitTest(from, EraserRadius) || item.HitTest(to, EraserRadius) || item.HitTest(mid, EraserRadius))
+            {
+                removed.Add((i, item));
+                _items.RemoveAt(i);
+            }
+        }
+
+        return ApplyErase(removed);
+    }
+
+    private List<(int Index, IInkItem Item)> CollectAt(Point point)
+    {
+        var removed = new List<(int Index, IInkItem Item)>();
+        for (var i = _items.Count - 1; i >= 0; i--)
+        {
+            if (_items[i].HitTest(point, EraserRadius))
+            {
+                removed.Add((i, _items[i]));
+                _items.RemoveAt(i);
+            }
+        }
+
+        return removed;
+    }
+
+    private int ApplyErase(List<(int Index, IInkItem Item)> removed)
+    {
+        if (removed.Count == 0)
+        {
+            return 0;
+        }
+
+        PushAction(
+            undo: () =>
+            {
+                removed.Sort((a, b) => a.Index - b.Index);
+                foreach (var (index, item) in removed)
+                {
+                    _items.Insert(Math.Min(index, _items.Count), item);
+                }
+            },
+            redo: () =>
+            {
+                foreach (var (_, item) in removed)
+                {
+                    _items.Remove(item);
+                }
+            });
+
         StrokesChanged?.Invoke();
         InvalidateVisual();
+        return removed.Count;
+    }
+
+    public void Clear()
+    {
+        if (_items.Count == 0 && _live is null)
+        {
+            return;
+        }
+
+        var snapshot = new List<IInkItem>(_items);
+        _items.Clear();
+        _live = null;
+
+        PushAction(
+            undo: () => _items.AddRange(snapshot),
+            redo: () => _items.Clear());
+
+        StrokesChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    // ── 撤销 / 重做 ───────────────────────────────────────────────────────
+
+    private void PushAction(Action undo, Action redo)
+    {
+        _undo.Push(new InkAction(undo, redo));
+        _redo.Clear();
+        HistoryChanged?.Invoke();
+    }
+
+    public bool Undo()
+    {
+        if (_undo.Count == 0)
+        {
+            return false;
+        }
+
+        var action = _undo.Pop();
+        action.Undo();
+        _redo.Push(action);
+        StrokesChanged?.Invoke();
+        HistoryChanged?.Invoke();
+        InvalidateVisual();
+        return true;
+    }
+
+    public bool Redo()
+    {
+        if (_redo.Count == 0)
+        {
+            return false;
+        }
+
+        var action = _redo.Pop();
+        action.Redo();
+        _undo.Push(action);
+        StrokesChanged?.Invoke();
+        HistoryChanged?.Invoke();
+        InvalidateVisual();
+        return true;
     }
 
     public void UpdateCursor(Point point, bool visible)
@@ -205,23 +393,21 @@ public sealed class InkCanvas : Control
 
     public override void Render(DrawingContext context)
     {
-        for (var i = 0; i < _strokes.Count; i++)
+        for (var i = 0; i < _items.Count; i++)
         {
-            _strokes[i].Draw(context);
+            _items[i].Draw(context);
         }
 
         _live?.Draw(context);
+        _preview?.Draw(context);
 
-        if (_tool != InkTool.Pen && _cursorVisible)
+        if (_tool is InkTool.Eraser or InkTool.SlideEraser && _cursorVisible)
         {
             context.DrawEllipse(null, _eraserPen, _cursor, EraserRadius, EraserRadius);
         }
     }
 
-    /// <summary>
-    /// 自检用：不经过指针事件，直接喂一条按速度生成的点序列。
-    /// 点间距随速度变化，用来验证"快细慢粗"。
-    /// </summary>
+    /// <summary>自检用：不经过指针事件，直接喂一条按速度生成的点序列。</summary>
     public void FeedSyntheticStroke(IReadOnlyList<Point> points, IReadOnlyList<double> timestamps, double pressure = 0.5)
     {
         if (points.Count == 0)
@@ -238,5 +424,21 @@ public sealed class InkCanvas : Control
         EndStroke();
     }
 
-    private static Point Mid(Point a, Point b) => new((a.X + b.X) / 2, (a.Y + b.Y) / 2);
+    /// <summary>自检用：直接提交一个图形。</summary>
+    public void FeedSyntheticShape(InkShapeKind kind, Point start, Point end, bool constrain = false)
+    {
+        SetTool(kind switch
+        {
+            InkShapeKind.Rectangle => InkTool.Rectangle,
+            InkShapeKind.Ellipse => InkTool.Ellipse,
+            _ => InkTool.Line,
+        });
+
+        BeginShape(start);
+        UpdateShape(end, constrain);
+        CommitShape();
+        SetTool(InkTool.Pen);
+    }
+
+    private sealed record InkAction(Action Undo, Action Redo);
 }

@@ -1,24 +1,14 @@
 // ─── 白板服务（模块二门面）────────────────────────────────────────────────
-// 管两个窗口的生命周期与联动：
-//   · WhiteboardWindow：全屏画布，负责"接管 / 穿透"两种形态；
-//   · InkToolbarWindow：悬浮工具栏，只在画笔模式出现。
+// v0.3.1：不再管理"工具栏窗口"——工具栏已经并进 WhiteboardWindow 内部。
+// 现在这里只做三件事：创建/复用画布窗口、进/出画笔模式、把窗口状态同步进设置。
 //
-// 关键约定：
-//   1. 画布必须先 Show 再 SetDrawingMode —— 拿 HWND 才能改 ex-style；
-//   2. 工具栏后 Show，并显式 SetWindowPos(HWND_TOPMOST) 顶一次，
-//      否则它可能被同为 Topmost 的画布压住，点不到；
-//   3. 退出画笔模式只关工具栏、把画布切回穿透 —— 已经画好的批注**保留**在屏幕上，
-//      老师可以继续讲；要清掉按工具栏的「清空」或侧边栏再次进入后清空。
-//
-// 为什么保留批注：老师常常"讲完这段再退出画笔"，此时批注还该留在课件上。
-// 直接清空是不可逆操作，不该由"退出"这个动作隐式触发。
+// 为什么砍掉独立工具栏窗口：两个同为 Topmost 的窗口之间的 z-order 不可靠，
+// v0.3.0 的"卡死"正是这么来的。合成一个窗口后，工具栏永远在画布之上（Grid 顺序决定），
+// 不存在"点不到退出按钮"的可能。
 
 using System;
-using Avalonia;
-using Avalonia.Controls;
 using Avalonia.Media;
 using ClassIsland.QuickActions.Logging;
-using ClassIsland.QuickActions.Platform;
 using ClassIsland.QuickActions.Settings;
 using ClassIsland.QuickActions.UI;
 
@@ -30,7 +20,6 @@ public sealed class WhiteboardService : IDisposable
     private readonly Action? _persist;
 
     private WhiteboardWindow? _canvas;
-    private InkToolbarWindow? _toolbar;
 
     public WhiteboardService(QuickActionsSettings settings, Action? persist = null)
     {
@@ -40,7 +29,10 @@ public sealed class WhiteboardService : IDisposable
 
     public bool IsPenMode { get; private set; }
 
-    public int StrokeCount => _canvas?.Canvas.StrokeCount ?? 0;
+    public int ItemCount => _canvas?.Canvas.ItemCount ?? 0;
+
+    /// <summary>当前画布窗口（自检/诊断用）。</summary>
+    public WhiteboardWindow? Window => _canvas;
 
     /// <summary>侧边栏按钮调用：进 / 出画笔模式。</summary>
     public void Toggle()
@@ -61,23 +53,25 @@ public sealed class WhiteboardService : IDisposable
         {
             if (_canvas is null)
             {
-                _canvas = new WhiteboardWindow();
-                _canvas.Closed += (_, _) => _canvas = null;
+                var window = new WhiteboardWindow();
+                var reference = window;
+                window.ExitRequested += () => ExitPenMode();
+                window.Canvas.StrokesChanged += () => SyncSettings(reference);
+                window.Closed += (_, _) => _canvas = null;
+                _canvas = window;
             }
 
             _canvas.Show();
-            ApplyInitialInkStyle();
+            ApplyInitialInkStyle(_canvas);
             _canvas.SetDrawingMode(true);
 
-            EnsureToolbar();
-
             IsPenMode = true;
-            PluginLog.Info($"白板：进入画笔模式（笔迹 {StrokeCount} 条）");
+            PluginLog.Info($"白板：进入画笔模式（画布上 {ItemCount} 个对象）");
         }
         catch (Exception ex)
         {
-            PluginLog.Error("进入画笔模式失败", ex);
             IsPenMode = false;
+            PluginLog.Error("进入画笔模式失败", ex);
         }
     }
 
@@ -85,13 +79,11 @@ public sealed class WhiteboardService : IDisposable
     {
         try
         {
-            CloseToolbar();
-
             // 画布不关，只切回穿透：批注继续留在屏幕上。
             _canvas?.SetDrawingMode(false);
-
             IsPenMode = false;
-            PluginLog.Info($"白板：退出画笔模式（保留 {StrokeCount} 条批注）");
+            SyncSettings(_canvas);
+            PluginLog.Info($"白板：退出画笔模式（保留 {ItemCount} 个批注对象）");
         }
         catch (Exception ex)
         {
@@ -99,120 +91,31 @@ public sealed class WhiteboardService : IDisposable
         }
     }
 
-    public void ClearInk()
+    private void ApplyInitialInkStyle(WhiteboardWindow window)
     {
-        try
-        {
-            _canvas?.Canvas.Clear();
-            PluginLog.Info("白板：已清空笔迹");
-        }
-        catch (Exception ex)
-        {
-            PluginLog.Error("清空笔迹失败", ex);
-        }
-    }
-
-    private void EnsureToolbar()
-    {
-        if (_toolbar is null)
-        {
-            _toolbar = new InkToolbarWindow();
-            _toolbar.ColorChanged += color =>
-            {
-                _canvas?.Canvas.SetColor(color);
-                _settings.InkColorHex = ToHex(color);
-                _persist?.Invoke();
-                _canvas?.UpdateBanner();
-            };
-            _toolbar.WidthChanged += level =>
-            {
-                _canvas?.Canvas.SetWidthLevel(level);
-                _settings.InkWidthLevel = level;
-                _persist?.Invoke();
-                _canvas?.UpdateBanner();
-            };
-            _toolbar.ToolChanged += tool =>
-            {
-                _canvas?.Canvas.SetTool(tool);
-                _canvas?.UpdateBanner();
-            };
-            _toolbar.ClearRequested += ClearInk;
-            _toolbar.ExitRequested += ExitPenMode;
-            _toolbar.Closed += (_, _) => _toolbar = null;
-        }
-
-        _toolbar.Show();
-        _toolbar.PlaceAtTopCenter();
-        _toolbar.SyncTool(_canvas?.Canvas.Tool ?? InkTool.Pen);
-
-        // 显式把工具栏顶到最上层：画布同为 Topmost，仅靠 Show 顺序并不可靠。
-        BringToFront(_toolbar);
-
-        // SizeToContent 的宽度要等一帧才准，补一次定位。
-        Avalonia.Threading.Dispatcher.UIThread.Post(_toolbar.PlaceAtTopCenter);
-    }
-
-    private void CloseToolbar()
-    {
-        if (_toolbar is null)
-        {
-            return;
-        }
-
-        try
-        {
-            _toolbar.Close();
-        }
-        catch (Exception ex)
-        {
-            PluginLog.Error("关闭白板工具栏失败（已忽略）", ex);
-        }
-
-        _toolbar = null;
-    }
-
-    private void ApplyInitialInkStyle()
-    {
-        if (_canvas is null)
-        {
-            return;
-        }
-
         if (Color.TryParse(_settings.InkColorHex, out var color))
         {
-            _canvas.Canvas.SetColor(color);
+            window.SetColor(color);
         }
 
-        _canvas.Canvas.SetWidthLevel(_settings.InkWidthLevel);
+        window.SetWidthLevel(_settings.InkWidthLevel);
     }
 
-    private static void BringToFront(Window window)
+    private void SyncSettings(WhiteboardWindow? window)
     {
-        try
+        if (window is null)
         {
-            var handle = window.TryGetPlatformHandle();
-            if (handle is null)
-            {
-                return;
-            }
+            return;
+        }
 
-            NativeMethods.SetWindowPos(
-                handle.Handle,
-                NativeMethods.HWND_TOPMOST,
-                0, 0, 0, 0,
-                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
-        }
-        catch
-        {
-            // 顶不上去也不影响功能，工具栏仍在。
-        }
+        var color = window.Canvas.Color;
+        _settings.InkColorHex = $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
+        _settings.InkWidthLevel = window.Canvas.WidthLevel;
+        _persist?.Invoke();
     }
-
-    private static string ToHex(Color color) => $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
 
     public void Dispose()
     {
-        CloseToolbar();
         try
         {
             _canvas?.Close();
