@@ -57,6 +57,7 @@ public partial class SidebarWindow : Window
     private readonly Stopwatch _animationClock = new();
     private readonly GlobalMouseHook _outsideClickHook = new();
     private readonly SystemControlService? _system;
+    private readonly WhiteboardService? _whiteboard;
     private readonly DispatcherTimer? _systemStateTimer;
 
     private double _animationFrom;
@@ -70,11 +71,16 @@ public partial class SidebarWindow : Window
     {
     }
 
-    public SidebarWindow(QuickActionsSettings settings, Action? persist, SystemControlService? system = null)
+    public SidebarWindow(
+        QuickActionsSettings settings,
+        Action? persist,
+        SystemControlService? system = null,
+        WhiteboardService? whiteboard = null)
     {
         _settings = settings;
         _persist = persist;
         _system = system;
+        _whiteboard = whiteboard;
         _settings.Normalize();
 
         InitializeComponent();
@@ -575,6 +581,10 @@ public partial class SidebarWindow : Window
                     OnCleanupPressed();
                     break;
 
+                case "whiteboard":
+                    OnWhiteboardPressed();
+                    break;
+
                 default:
                     StatusText.Text = $"「{action.Title}」尚未实现";
                     PluginLog.Warn($"点击了未实现的按钮：{action.Id}");
@@ -641,6 +651,39 @@ public partial class SidebarWindow : Window
         StatusText.Text = "正在清理…";
         var description = _system.CleanMemory();
         StatusText.Text = description;
+    }
+
+    private void OnWhiteboardPressed()
+    {
+        if (_whiteboard is null)
+        {
+            StatusText.Text = "白板服务未就绪";
+            return;
+        }
+
+        // 侧边栏先收起，别和自己弹出的工具栏打架。
+        Collapse(animate: false);
+        _whiteboard.Toggle();
+        UpdateWhiteboardAction();
+
+        StatusText.Text = _whiteboard.IsPenMode
+            ? $"白板已开启：画布已接管输入（{_whiteboard.StrokeCount} 条笔迹）"
+            : "已退出画笔模式：批注保留，画布已恢复点击穿透";
+    }
+
+    private void UpdateWhiteboardAction()
+    {
+        var action = Actions.FirstOrDefault(a => a.Id == "whiteboard");
+        if (action is null || _whiteboard is null)
+        {
+            return;
+        }
+
+        var active = _whiteboard.IsPenMode;
+        action.Title = active ? "退出白板" : "白板批注";
+        action.Subtitle = active ? $"{_whiteboard.StrokeCount} 条笔迹 · 点击结束" : "画笔 / 橡皮 / 三档粗细";
+        action.IsActive = active;
+        action.Accent = Brush.Parse(active ? "#FFC46B" : "#B79CFF");
     }
 
     /// <summary>把服务里的静音状态刷到按钮上（图标、文案、配色一起变）。</summary>
@@ -769,5 +812,19 @@ public partial class SidebarWindow : Window
             Accent = Brush.Parse("#5FE0C0"),
             IconBackground = Brush.Parse("#1F2FBF9F"),
         });
+
+        // 模块二：白板批注
+        if (_settings.EnableWhiteboard)
+        {
+            Actions.Add(new SidebarAction
+            {
+                Id = "whiteboard",
+                Title = "白板批注",
+                Subtitle = "画笔 / 橡皮 / 三档粗细",
+                IconPath = "M4,20 L5.6,15.4 L16,5 L19,8 L8.6,18.4 Z M14,7 L17,10",
+                Accent = Brush.Parse("#B79CFF"),
+                IconBackground = Brush.Parse("#1F8E6AF0"),
+            });
+        }
     }
 }

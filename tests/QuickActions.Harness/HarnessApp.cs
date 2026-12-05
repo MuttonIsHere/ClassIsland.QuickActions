@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
@@ -19,6 +21,109 @@ internal sealed class HarnessApp : Application
     {
         RequestedThemeVariant = ThemeVariant.Light;
         Styles.Add(new FluentTheme());
+    }
+
+    /// <summary>
+    /// 白板/笔锋自检：离屏渲染一张对照图（不碰用户屏幕），并测逐帧重绘耗时。
+    /// 覆盖：慢写变粗、快写变细、加速段渐细、三档粗细、点擦命中。
+    /// </summary>
+    private static void RunInkSelfTest(string outputPath)
+    {
+        const int width = 900;
+        const int height = 620;
+
+        var canvas = new ClassIsland.QuickActions.UI.InkCanvas();
+        var root = new Border
+        {
+            Background = Brushes.White,
+            Width = width,
+            Height = height,
+            Child = canvas,
+        };
+
+        canvas.SetWidthLevel(1);   // 中档 5.2
+        canvas.SetColor(Color.Parse("#FF3B30"));
+
+        HarnessLog.Write("== 白板/笔锋自检 ==");
+
+        // ① 慢写 vs 快写：同样的横向长度，步长不同 → 速度不同
+        Feed(canvas, new Point(60, 90), 12, 0, 55, 16);      // 0.75 px/ms 偏慢
+        canvas.SetColor(Color.Parse("#0A84FF"));
+        Feed(canvas, new Point(60, 170), 12, 0, 55, 4);      // 3.0 px/ms 快
+        HarnessLog.Write("① 慢写(0.75px/ms) 与 快写(3.0px/ms) 已绘制，颜色红/蓝");
+
+        // ② 加速段：步长逐点增大 → 线宽沿笔画渐细（笔锋的招牌观感）
+        canvas.SetColor(Color.Parse("#1C1C1E"));
+        var pts = new List<Point>();
+        var times = new List<double>();
+        var x = 60.0;
+        var y = 260.0;
+        var t = 0.0;
+        for (var i = 0; i < 60; i++)
+        {
+            pts.Add(new Point(x, y + Math.Sin(i / 6.0) * 18));
+            times.Add(t);
+            var step = 2.0 + i * 0.55;
+            x += step;
+            t += 16;
+        }
+
+        canvas.FeedSyntheticStroke(pts, times, 0.5);
+        HarnessLog.Write("② 加速段已绘制（黑色 S 形，由粗渐细）");
+
+        // ③ 三档粗细（同一速度下对比）
+        canvas.SetColor(Color.Parse("#30D158"));
+        canvas.SetWidthLevel(0);
+        Feed(canvas, new Point(60, 380), 14, 0, 30, 16);
+        canvas.SetWidthLevel(1);
+        Feed(canvas, new Point(60, 430), 14, 0, 30, 16);
+        canvas.SetWidthLevel(2);
+        Feed(canvas, new Point(60, 500), 14, 0, 30, 16);
+        canvas.SetWidthLevel(1);
+        HarnessLog.Write("③ 细/中/粗三档已绘制（绿色三行）");
+
+        // ④ 点擦：在最后一条（粗）上擦一刀，验证命中
+        var before = canvas.StrokeCount;
+        var erased = canvas.EraseAt(new Point(200, 500));
+        HarnessLog.Write($"④ 点擦 (200,500) → 擦掉 {erased} 条（原有 {before} 条，现 {canvas.StrokeCount} 条）");
+
+        root.Measure(new Size(width, height));
+        root.Arrange(new Rect(0, 0, width, height));
+        root.UpdateLayout();
+
+        using (var bitmap = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96, 96)))
+        {
+            bitmap.Render(root);
+            bitmap.Save(outputPath);
+        }
+
+        // 帧耗时：整帧重绘（比增量绘制更严苛），取 40 帧均值
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        const int frames = 40;
+        for (var i = 0; i < frames; i++)
+        {
+            using var bitmap = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96, 96));
+            bitmap.Render(root);
+        }
+
+        sw.Stop();
+        var perFrame = sw.Elapsed.TotalMilliseconds / frames;
+        HarnessLog.Write($"⑤ 整帧重绘 {frames} 次：平均 {perFrame:F2} ms/帧（≈{1000 / Math.Max(0.01, perFrame):F0} fps 上限）");
+        HarnessLog.Write($"   笔迹数={canvas.StrokeCount} 档位=中 颜色=红 输出={outputPath}");
+        HarnessLog.Write(perFrame < 16.7 ? "RESULT: 整帧重绘满足 60fps（增量绘制只会更快）" : "RESULT: 整帧重绘超过 16.7ms，需进一步优化");
+    }
+
+    private static void Feed(ClassIsland.QuickActions.UI.InkCanvas canvas, Point start, double dx, double dy, int count, double dt)
+    {
+        var points = new List<Point>();
+        var times = new List<double>();
+        for (var i = 0; i < count; i++)
+        {
+            points.Add(new Point(start.X + dx * i, start.Y + dy * i));
+            times.Add(i * dt);
+        }
+
+        canvas.FeedSyntheticStroke(points, times, 0.5);
     }
 
     /// <summary>
@@ -137,6 +242,14 @@ internal sealed class HarnessApp : Application
         PluginLog.Init(configFolder);
         PluginLog.Info($"== Harness 启动 == edge={options.Edge} expanded={options.StartExpanded}");
 
+        if (!string.IsNullOrWhiteSpace(options.InkOutputPath))
+        {
+            RunInkSelfTest(options.InkOutputPath!);
+            Dispatcher.UIThread.Post(ShutdownApp);
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
         if (options.SelfTestLockSeconds > 0)
         {
             RunLockSelfTest(options);
@@ -176,6 +289,24 @@ internal sealed class HarnessApp : Application
         settings.Normalize();
 
         var system = new ClassIsland.QuickActions.Services.SystemControlService(settings);
+
+        // 只为了截图看工具栏：进画笔模式 N 毫秒后自动退出。
+        if (options.ShowWhiteboardMs > 0)
+        {
+            var whiteboard = new ClassIsland.QuickActions.Services.WhiteboardService(settings);
+            DispatcherTimer.RunOnce(() => whiteboard.EnterPenMode(), TimeSpan.FromMilliseconds(300));
+            DispatcherTimer.RunOnce(() =>
+            {
+                whiteboard.ExitPenMode();
+                HarnessLog.Write("whiteboard shown & exited");
+                ShutdownApp();
+            }, TimeSpan.FromMilliseconds(300 + options.ShowWhiteboardMs));
+
+            HarnessLog.Write($"whiteboard 演示 {options.ShowWhiteboardMs}ms");
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
         var sidebar = new SidebarWindow(settings, () => HarnessLog.Write("persist requested by window"), system);
         sidebar.Closed += (_, _) =>
         {

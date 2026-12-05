@@ -62,8 +62,14 @@ public sealed class QuickActionsSettings
     /// <summary>模块一：系统控制（静音 / 锁屏 / 清内存）。</summary>
     public bool EnableSystemControl { get; set; } = true;
 
-    /// <summary>模块二：白板画笔（未实现，先留开关）。</summary>
-    public bool EnableWhiteboard { get; set; }
+    /// <summary>模块二：白板画笔。</summary>
+    public bool EnableWhiteboard { get; set; } = true;
+
+    /// <summary>上次用的笔色（#RRGGBB 或 #AARRGGBB）。</summary>
+    public string InkColorHex { get; set; } = "#FF3B30";
+
+    /// <summary>上次用的粗细档位：0 细 / 1 中 / 2 粗。</summary>
+    public int InkWidthLevel { get; set; } = 1;
 
     /// <summary>模块三：媒体控制（未实现，先留开关）。</summary>
     public bool EnableMedia { get; set; }
@@ -96,6 +102,14 @@ public sealed class QuickActionsSettings
             Edge = SidebarEdge.Left;
         }
 
+        InkWidthLevel = Math.Clamp(InkWidthLevel, 0, 2);
+        // 注意：本文件会被 tools/GeometryTests 直接链接（那里没有 Avalonia 依赖），
+        // 所以这里只做纯字符串校验，不要引 Avalonia.Media。
+        if (!IsHexColor(InkColorHex))
+        {
+            InkColorHex = "#FF3B30";
+        }
+
         LockAutoUnlockSeconds = Math.Clamp(LockAutoUnlockSeconds, 30, 600);
         LockPasswordHash = (LockPasswordHash ?? string.Empty).Trim();
 
@@ -104,6 +118,30 @@ public sealed class QuickActionsSettings
         {
             LockHotkey = Platform.HotkeyChord.DefaultText;
         }
+    }
+
+    /// <summary>校验 #RRGGBB / #AARRGGBB（不依赖 Avalonia）。</summary>
+    public static bool IsHexColor(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value[0] != '#')
+        {
+            return false;
+        }
+
+        if (value.Length is not (7 or 9))
+        {
+            return false;
+        }
+
+        for (var i = 1; i < value.Length; i++)
+        {
+            if (!Uri.IsHexDigit(value[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>深拷贝（设置页「还原默认」用）。</summary>

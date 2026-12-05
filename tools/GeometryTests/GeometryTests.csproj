@@ -17,5 +17,6 @@
     <Compile Include="..\..\src\ClassIsland.QuickActions\UI\DampedEasing.cs" Link="Linked\DampedEasing.cs" />
     <Compile Include="..\..\src\ClassIsland.QuickActions\Platform\HotkeyChord.cs" Link="Linked\HotkeyChord.cs" />
     <Compile Include="..\..\src\ClassIsland.QuickActions\Platform\ModifierTracker.cs" Link="Linked\ModifierTracker.cs" />
+    <Compile Include="..\..\src\ClassIsland.QuickActions\Ink\InkWidth.cs" Link="Linked\InkWidth.cs" />
   </ItemGroup>
 </Project>

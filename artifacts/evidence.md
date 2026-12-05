@@ -30,6 +30,36 @@ scale=1.50 client=290x444 pos=(1485,231) panel=264x404 shift=0.0   expanded=True
 - 窗口弹出前后，**前台窗口始终是浏览器**（hwnd 0x8028C），本窗口 hwnd 0x5306E2 从未成为前台；
 - 外部点击坐标 (1200,1180) 落在任务栏空白处，钩子读到后立刻收回面板，并且事件被 `CallNextHookEx` 原样放行。
 
+## 2.1 v0.2.1 锁屏自检（两条路径都验）
+
+注入快捷键（`--selftest-lock 15`，2 秒后注入 Ctrl+Shift+Alt+U）：
+
+```
+注入 Ctrl+Shift+Alt+U ...
+unlocked: 快捷键 Ctrl+Shift+Alt+U（用时 2.5s）
+overlay closed，总用时 2.6s，reason=快捷键 Ctrl+Shift+Alt+U
+RESULT: 快捷键解锁 OK
+```
+
+不注入、只等兜底（`--selftest-lock 20 --no-inject`）：
+
+```
+unlocked: 强制倒计时结束（用时 20.6s）
+overlay closed，总用时 20.6s，reason=强制倒计时结束
+RESULT: 强制超时兜底 OK
+```
+
+## 2.2 v0.2.1 静音设备解析
+
+```
+1) 读静音状态 = 已静音（合成=False 设备诊断=eMultimedia:OK）
+2) 翻转 → 返回=未静音 回读=未静音（合成=False）
+3) 再翻转还原 → 返回=已静音 回读=已静音
+RESULT: 静音读写链路 OK
+```
+
+设备诊断显示走的是 `eMultimedia`（v0.2.0 用的 `eConsole` 已不再是首选），且测试结束已还原为初始状态。
+
 ## 3. 几何与缓动断言
 
 `dotnet run --project tools/GeometryTests` → **31 通过 / 0 失败**。

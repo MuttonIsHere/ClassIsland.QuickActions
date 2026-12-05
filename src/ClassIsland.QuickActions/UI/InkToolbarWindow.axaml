@@ -1,0 +1,138 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ClassIsland.QuickActions.UI.InkToolbarWindow"
+        Title="白板工具"
+        SystemDecorations="None"
+        SizeToContent="WidthAndHeight"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        CanResize="False" CanMinimize="False" CanMaximize="False"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        Cursor="Hand"
+        Focusable="False">
+
+  <!-- 悬浮工具栏：单行，颜色 → 粗细 → 工具。深色玻璃底，和侧边栏同一套视觉。 -->
+  <Grid>
+    <Border Background="#F2121D2A" CornerRadius="16"
+            BorderBrush="#26FFFFFF" BorderThickness="1"
+            BoxShadow="0 10 30 0 #59000000"
+            Padding="12,9">
+      <StackPanel Orientation="Horizontal" Spacing="7">
+
+        <!-- 颜色 -->
+        <Border x:Name="ChipRed" Classes="color" Background="#FF3B30" Tag="#FF3B30" PointerPressed="OnColorPressed" />
+        <Border x:Name="ChipBlue" Classes="color" Background="#0A84FF" Tag="#0A84FF" PointerPressed="OnColorPressed" />
+        <Border x:Name="ChipBlack" Classes="color" Background="#1C1C1E" Tag="#1C1C1E" PointerPressed="OnColorPressed" />
+        <Border x:Name="ChipGreen" Classes="color" Background="#30D158" Tag="#30D158" PointerPressed="OnColorPressed" />
+        <Border x:Name="ChipYellow" Classes="color" Background="#FFD60A" Tag="#FFD60A" PointerPressed="OnColorPressed" />
+
+        <!-- 自定义颜色 -->
+        <Border x:Name="ChipCustom" Width="30" Height="30" CornerRadius="15"
+                BorderBrush="#33FFFFFF" BorderThickness="1.5" Cursor="Hand"
+                PointerPressed="OnCustomColorPressed" ToolTip.Tip="自定义颜色">
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+              <GradientStop Color="#FF3B30" Offset="0" />
+              <GradientStop Color="#FFD60A" Offset="0.35" />
+              <GradientStop Color="#30D158" Offset="0.6" />
+              <GradientStop Color="#0A84FF" Offset="0.85" />
+              <GradientStop Color="#BF5AF2" Offset="1" />
+            </LinearGradientBrush>
+          </Border.Background>
+        </Border>
+
+        <Border Width="1" Height="26" Background="#22FFFFFF" Margin="4,0" />
+
+        <!-- 三档粗细 -->
+        <Border x:Name="WidthThin" Classes="width" Tag="0" PointerPressed="OnWidthPressed" ToolTip.Tip="细">
+          <Border Height="2" Width="24" CornerRadius="1" Background="#E8F2FF" VerticalAlignment="Center" HorizontalAlignment="Center" />
+        </Border>
+        <Border x:Name="WidthMedium" Classes="width" Tag="1" PointerPressed="OnWidthPressed" ToolTip.Tip="中">
+          <Border Height="4.5" Width="24" CornerRadius="2" Background="#E8F2FF" VerticalAlignment="Center" HorizontalAlignment="Center" />
+        </Border>
+        <Border x:Name="WidthThick" Classes="width" Tag="2" PointerPressed="OnWidthPressed" ToolTip.Tip="粗">
+          <Border Height="7.5" Width="24" CornerRadius="3" Background="#E8F2FF" VerticalAlignment="Center" HorizontalAlignment="Center" />
+        </Border>
+
+        <Border Width="1" Height="26" Background="#22FFFFFF" Margin="4,0" />
+
+        <!-- 橡皮 -->
+        <Border x:Name="EraserButton" Classes="tool" PointerPressed="OnEraserPressed" ToolTip.Tip="橡皮（单击点擦，双击滑动清除）">
+          <Path Data="M4,16 L12,8 L18,14 L12,20 L6,20 Z M6,20 L3,21"
+                Stroke="#FFC46B" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                Stretch="Uniform" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+
+        <!-- 清空 -->
+        <Border x:Name="ClearButton" Classes="tool" PointerPressed="OnClearPressed" ToolTip.Tip="清空所有笔迹">
+          <Path Data="M6,7 H18 M9,7 V4.5 H15 V7 M8,7 V20 H16 V7 M11,10 V17 M13,10 V17"
+                Stroke="#9FB4C9" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"
+                Stretch="Uniform" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+
+        <!-- 退出画笔 -->
+        <Border x:Name="ExitButton" Classes="tool" PointerPressed="OnExitPressed" ToolTip.Tip="退出画笔模式">
+          <Path Data="M6,6 L18,18 M18,6 L6,18"
+                Stroke="#FF9B9B" StrokeThickness="1.9" StrokeLineCap="Round"
+                Stretch="Uniform" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+      </StackPanel>
+    </Border>
+
+    <Popup x:Name="PalettePopup" IsLightDismissEnabled="True" Placement="Bottom">
+      <Border Background="#F5121D2A" CornerRadius="14" BorderBrush="#26FFFFFF" BorderThickness="1"
+              Padding="12" BoxShadow="0 10 26 0 #66000000">
+        <StackPanel Spacing="8">
+          <TextBlock Text="自定义颜色" FontSize="12" Foreground="#8FA6BC" />
+          <WrapPanel x:Name="PaletteHost" Width="196" ItemWidth="46" ItemHeight="34" />
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBox x:Name="HexBox" Width="118" Height="30" FontSize="12"
+                     Watermark="#RRGGBB" Background="#14FFFFFF" BorderThickness="1"
+                     BorderBrush="#26FFFFFF" Foreground="#EAF3FF" />
+            <Border Background="#1F4C8FE0" BorderBrush="#553D9BEA" BorderThickness="1"
+                    CornerRadius="8" Padding="12,5" Cursor="Hand" PointerPressed="OnApplyHexPressed">
+              <TextBlock Text="应用" FontSize="12" Foreground="#BBD9FF" />
+            </Border>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Popup>
+  </Grid>
+
+  <Window.Styles>
+    <Style Selector="Border.color">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="15" />
+      <Setter Property="BorderThickness" Value="2.5" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.width">
+      <Setter Property="Width" Value="42" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Background" Value="#12FFFFFF" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="#1FFFFFFF" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.width:pointerover">
+      <Setter Property="Background" Value="#22FFFFFF" />
+    </Style>
+    <Style Selector="Border.tool">
+      <Setter Property="Width" Value="36" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Background" Value="#12FFFFFF" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="#1FFFFFFF" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.tool:pointerover">
+      <Setter Property="Background" Value="#22FFFFFF" />
+    </Style>
+  </Window.Styles>
+</Window>

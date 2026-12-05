@@ -2,6 +2,7 @@
 // 覆盖点就是本项目历史上真出过事的地方：DPI 混算、右停靠贴边、负坐标副屏、非法缩放。
 // 运行：dotnet run --project tools/GeometryTests   （全过退出码 0，有失败退出码 1）
 
+using ClassIsland.QuickActions.Ink;
 using ClassIsland.QuickActions.Platform;
 using ClassIsland.QuickActions.Settings;
 using ClassIsland.QuickActions.UI;
@@ -151,6 +152,34 @@ tracker.Handle(0xA5, true);   // 右 Alt
 Check("右 Alt → Alt", tracker.Current == ChordModifiers.Alt);
 tracker.Reset();
 Equal("Reset 后清零", 0, (double)tracker.Current);
+
+Console.WriteLine("[13] 笔锋：三档基础宽度");
+Equal("细档 = 2.6", 2.6, InkWidth.BaseWidthFor(0));
+Equal("中档 = 5.2", 5.2, InkWidth.BaseWidthFor(1));
+Equal("粗档 = 9.0", 9.0, InkWidth.BaseWidthFor(2));
+Equal("越界档位按粗档处理", 9.0, InkWidth.BaseWidthFor(9));
+
+Console.WriteLine("[14] 笔锋：速度越快越细");
+var slow = InkWidth.Compute(9.0, 0.05, 0.5);
+var mid = InkWidth.Compute(9.0, 1.1, 0.5);
+var fast = InkWidth.Compute(9.0, 3.0, 0.5);
+Check($"慢写最粗（{slow:F2} > {mid:F2}）", slow > mid);
+Check($"快写最细（{mid:F2} > {fast:F2}）", mid > fast);
+// 参考速度处速度因子=0.5，线宽 = base*(0.42+0.58*0.5) = 0.71*base
+Check("参考速度处约为基础的 71%", Math.Abs(mid - 9.0 * 0.71) < 0.05, $"实测 {mid:F2}");
+Check("极快时不低于下限 35%", InkWidth.Compute(9.0, 50, 0.5) >= 9.0 * 0.35 - 1e-9);
+Check("静止时不超过基础的 100%", slow <= 9.0 + 1e-9);
+Check("单调性：速度递增线宽不回升", slow > mid && mid > fast && fast >= InkWidth.Compute(9.0, 10, 0.5));
+
+Console.WriteLine("[15] 笔锋：压感");
+var noPressure = InkWidth.Compute(9.0, 1.1, 0.5);
+var light = InkWidth.Compute(9.0, 1.1, 0.2);
+var heavy = InkWidth.Compute(9.0, 1.1, 0.95);
+Check($"重压比轻压粗（{heavy:F2} > {light:F2}）", heavy > light);
+Check("压感 0.5（鼠标默认）等同无压感", Math.Abs(InkWidth.Compute(9.0, 1.1, 0.5) - noPressure) < 1e-9);
+Check("NaN 速度不产生 NaN 宽度", double.IsFinite(InkWidth.Compute(9.0, double.NaN, 0.5)));
+Check("负速度按 0 处理（等于静止时的宽度）",
+    Math.Abs(InkWidth.Compute(9.0, -5, 0.5) - InkWidth.Compute(9.0, 0, 0.5)) < 1e-9);
 
 Console.WriteLine();
 Console.WriteLine($"结果：{passed} 通过 / {failed} 失败");

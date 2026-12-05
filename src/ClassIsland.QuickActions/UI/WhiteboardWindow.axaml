@@ -1,0 +1,40 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:ClassIsland.QuickActions.UI"
+        x:Class="ClassIsland.QuickActions.UI.WhiteboardWindow"
+        Title="QuickActions 白板"
+        SystemDecorations="None"
+        WindowState="FullScreen"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        CanResize="False" CanMinimize="False" CanMaximize="False"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        Cursor="Cross"
+        Focusable="True"
+        PointerPressed="OnPointerPressed"
+        PointerMoved="OnPointerMoved"
+        PointerReleased="OnPointerReleased"
+        PointerCaptureLost="OnPointerCaptureLost"
+        PointerExited="OnPointerExited">
+
+  <!--
+    全屏画布窗口。两条形态：
+      · 画笔模式：去掉 WS_EX_TRANSPARENT，接管鼠标/触摸，画；
+      · 非画笔模式：加上 WS_EX_TRANSPARENT，整块窗口对点击透明，PPT / ClassIsland 照常可点。
+    窗口本身永远置顶且不抢焦点（WS_EX_NOACTIVATE），所以批注能一直浮在课件上。
+  -->
+
+  <Grid>
+    <ui:InkCanvas x:Name="Surface" />
+
+    <!-- 模式提示条（只在小提示用，不挡画布） -->
+    <Border x:Name="ModeBanner" IsVisible="False"
+            HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,92,0,0"
+            Background="#E6101A26" BorderBrush="#33FFFFFF" BorderThickness="1"
+            CornerRadius="12" Padding="14,8" IsHitTestVisible="False">
+      <TextBlock x:Name="ModeBannerText" Text="画笔模式" FontSize="13" Foreground="#CFE3F5" />
+    </Border>
+  </Grid>
+</Window>
