@@ -82,6 +82,12 @@ public sealed class QuickActionsSettings
     /// <summary>对唱分列：识别「男：/女：」标签，男声左对齐、女声右对齐。</summary>
     public bool EnableDuetLayout { get; set; } = true;
 
+    /// <summary>歌词与歌名的字重：light / normal / medium / semibold。</summary>
+    public string FontWeightChoice { get; set; } = "normal";
+
+    /// <summary>歌词区是否收起（只留当前句）。</summary>
+    public bool LyricsCollapsed { get; set; }
+
     /// <summary>界面字体：harmonyos（内置）/ yahei / segoe / custom。</summary>
     public string FontChoice { get; set; } = "harmonyos";
 
@@ -199,6 +205,14 @@ public sealed class QuickActionsSettings
             _ => "harmonyos",
         };
         CustomFontFamily = (CustomFontFamily ?? string.Empty).Trim();
+
+        FontWeightChoice = (FontWeightChoice ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "light" => "light",
+            "medium" => "medium",
+            "semibold" => "semibold",
+            _ => "normal",
+        };
 
         // AI 配置：只做格式清理，绝不校验 Key 是否有效（离线也要能存）。
         AiBaseUrl = (AiBaseUrl ?? string.Empty).Trim().TrimEnd('/');

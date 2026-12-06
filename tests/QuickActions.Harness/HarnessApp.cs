@@ -817,8 +817,9 @@ internal sealed class HarnessApp : Application
                 }
 
                 sidebar.PreviewProgress(0.42, "1:53", "4:29");
-                sidebar.PreviewLyrics("故事的小黄花", "从出生那年就飘着", "童年的荡秋千",
-                    speaker: "女", translation: "AI 译文：故事里的小黄花，从出生那年就一直飘着", ktvRatio: 1.0);
+                sidebar.PreviewLyrics("故事的小黄花", "I'm happy in the morning, but I'm really sad at night",
+                    "童年的荡秋千", speaker: "",
+                    translation: "AI 译文：清晨我很快乐，可夜深人静时依旧很悲伤", ktvRatio: 1.0);
                 sidebar.PreviewEcosystem("🎂 距 李小明 生日还有 12 天", "今日调课：第 3 节 语文 → 数学");
                 sidebar.PreviewAiQuote("别怕走得慢，怕的是站在原地看别人跑。");
             }, TimeSpan.FromMilliseconds(1100));

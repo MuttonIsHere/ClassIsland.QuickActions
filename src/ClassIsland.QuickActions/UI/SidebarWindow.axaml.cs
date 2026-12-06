@@ -78,6 +78,7 @@ public partial class SidebarWindow : Window
 
     private double _ktvTextWidth;
     private string _fontFamilyName = "Microsoft YaHei UI";
+    private string _lastLyricCurrent = string.Empty;
     private double _ktvRatioApplied = -1;
     private DateTime _ktvLastTick = DateTime.UtcNow;
     private readonly DispatcherTimer? _systemStateTimer;
@@ -423,12 +424,24 @@ public partial class SidebarWindow : Window
         }
     }
 
+    /// <summary>三次缓入缓出（0→1），比弹簧更线性可控。</summary>
+    private static double EaseInOutCubic(double p)
+    {
+        return p < 0.5
+            ? 4 * p * p * p
+            : 1 - Math.Pow(-2 * p + 2, 3) / 2;
+    }
+
     private void OnAnimationTick(object? sender, EventArgs e)
     {
-        var progress = DampedEasing.Progress(_animationClock.Elapsed.TotalMilliseconds, _animationDurationMs);
-        var eased = DampedEasing.Ease(progress);
+        // 三次缓入缓出：比弹簧更好预测，收尾不弹，收放衔接顺。
+        var progress = Math.Clamp(_animationClock.Elapsed.TotalMilliseconds / _animationDurationMs, 0, 1);
+        var eased = EaseInOutCubic(progress);
 
         _panelShift.X = _animationFrom + (_animationTo - _animationFrom) * eased;
+
+        // 内容跟着做一次轻微淡入淡出，避免"面板滑到、内容却硬跳"的割裂感。
+        PanelContent.Opacity = 0.35 + 0.65 * eased;
 
         if (progress < 1)
         {
@@ -1057,12 +1070,42 @@ public partial class SidebarWindow : Window
         _ => "avares://ClassIsland.QuickActions/Assets/Fonts#HarmonyOS Sans SC, Microsoft YaHei UI",
     };
 
+    /// <summary>歌词区折叠 / 展开。</summary>
+    private void OnLyricsCollapsePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        _settings.LyricsCollapsed = !_settings.LyricsCollapsed;
+        _persist?.Invoke();
+        UpdateLyricsPanel();
+    }
+
+    /// <summary>按设置应用歌词 / 歌名字重。</summary>
+    private void ApplyLyricFontWeight()
+    {
+        var weight = _settings.FontWeightChoice switch
+        {
+            "light" => FontWeight.Light,
+            "medium" => FontWeight.Medium,
+            "semibold" => FontWeight.SemiBold,
+            _ => FontWeight.Normal,
+        };
+
+        LyricsCurrentText.FontWeight = weight;
+        MediaTitleText.FontWeight = weight;
+    }
+
     private void ApplyFont()
     {
         try
         {
             _fontFamilyName = ResolveFontFamily(_settings);
             FontFamily = FontFamily.Parse(_fontFamilyName);
+            ApplyLyricFontWeight();
         }
         catch (Exception ex)
         {
@@ -1185,22 +1228,43 @@ public partial class SidebarWindow : Window
 
         if (_lyrics.HasLyrics)
         {
+            var collapsed = _settings.LyricsCollapsed;
+            var currentChanged = _lyrics.Current != _lastLyricCurrent;
+            _lastLyricCurrent = _lyrics.Current;
+
             LyricsPrevText.Text = _lyrics.Previous;
             LyricsCurrentText.Text = _lyrics.Current;
             LyricsNextText.Text = _lyrics.Next;
 
-            LyricsPrevText.IsVisible = true;
-            LyricsNextText.IsVisible = true;
+            LyricsPrevText.IsVisible = !collapsed;
+            LyricsNextText.IsVisible = !collapsed;
             LyricsCurrentText.Opacity = 1.0;
-            LyricsCurrentText.FontWeight = FontWeight.Normal;
 
             ApplyDuetLayout();
             ApplyKtvBrush(force: true);
 
             var translation = _lyrics.CurrentTranslation;
             LyricsTransText.Text = translation;
-            LyricsTransText.IsVisible = !string.IsNullOrWhiteSpace(translation);
+            LyricsTransText.IsVisible = !collapsed && !string.IsNullOrWhiteSpace(translation);
+
+            LyricsCollapseChevron.Data = collapsed
+                ? Geometry.Parse("M3,1 L9,5.5 L3,10 Z")
+                : Geometry.Parse("M2,6 L10,6 L6,10.5 Z");
+
             LyricsPanel.IsVisible = true;
+
+            // 行切换：淡入 + 轻微上移，避免硬切（衔接观感）
+            if (currentChanged && !string.IsNullOrWhiteSpace(_lyrics.Current))
+            {
+                LyricsCurrentText.Opacity = 0.15;
+                LyricsCurrentText.Margin = new Thickness(0, 5, 0, 0);
+                DispatcherTimer.RunOnce(() =>
+                {
+                    LyricsCurrentText.Opacity = 1;
+                    LyricsCurrentText.Margin = new Thickness(0);
+                }, TimeSpan.FromMilliseconds(45));
+            }
+
             return;
         }
 
@@ -1244,7 +1308,24 @@ public partial class SidebarWindow : Window
         // 否则短句会被整块点亮（进度和字不对位）。
         _ktvTextWidth = MeasureLyricWidth(_lyrics?.Current ?? string.Empty, _settings.LyricsFontSize);
         var available = Math.Max(40, PanelRoot.Bounds.Width - 68);
-        LyricsCurrentText.Width = Math.Min(available, Math.Max(24, _ktvTextWidth));
+
+        // 只有「开了 KTV 且这行单行放得下」才收紧宽度做渐变切分；
+        // 否则宽度放开，让歌词自然换行把胶囊撑开（不再截断成省略号）。
+        if (_settings.EnableKtvHighlight && _ktvTextWidth <= available)
+        {
+            LyricsCurrentText.Width = Math.Max(24, _ktvTextWidth);
+        }
+        else
+        {
+            LyricsCurrentText.Width = double.NaN;
+        }
+
+        // MaxWidth 必须给：ScrollViewer 测量内容时宽度可能是无限的，
+        // 不加约束的话 TextBlock 会按整句宽度撑开，把整个卡片顶出面板（右边被裁掉）。
+        LyricsCurrentText.MaxWidth = available;
+        LyricsPrevText.MaxWidth = available;
+        LyricsNextText.MaxWidth = available;
+        LyricsTransText.MaxWidth = available;
         LyricsCurrentText.HorizontalAlignment = right
             ? Avalonia.Layout.HorizontalAlignment.Right
             : Avalonia.Layout.HorizontalAlignment.Left;
@@ -1752,7 +1833,19 @@ public partial class SidebarWindow : Window
 
         var width = MeasureLyricWidth(current, _settings.LyricsFontSize);
         var available = Math.Max(40, PanelRoot.Bounds.Width - 68);
-        LyricsCurrentText.Width = Math.Min(available, Math.Max(24, width));
+        if (_settings.EnableKtvHighlight && width <= available)
+        {
+            LyricsCurrentText.Width = Math.Max(24, width);
+        }
+        else
+        {
+            LyricsCurrentText.Width = double.NaN;   // 放开宽度 → 自然换行撑开胶囊
+        }
+
+        LyricsCurrentText.MaxWidth = available;
+        LyricsPrevText.MaxWidth = available;
+        LyricsNextText.MaxWidth = available;
+        LyricsTransText.MaxWidth = available;
         LyricsCurrentText.HorizontalAlignment = right
             ? Avalonia.Layout.HorizontalAlignment.Right
             : Avalonia.Layout.HorizontalAlignment.Left;

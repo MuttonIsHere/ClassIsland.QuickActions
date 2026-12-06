@@ -64,6 +64,8 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     // 媒体与歌词
     private CheckBox? _moduleMediaCheck;
     private NumericUpDown? _lyricsFontBox;
+    private ComboBox? _fontWeightBox;
+    private CheckBox? _lyricsCollapsedCheck;
     private CheckBox? _ktvCheck;
     private CheckBox? _duetCheck;
 
@@ -370,7 +372,19 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
             MinWidth = 140,
         };
         panel.Children.Add(Field("歌词字号", _lyricsFontBox,
-            "当前行是这个字号，上下行按 78% 自动缩小。默认 11.5。"));
+            "当前行是这个字号，上下行按 84% 自动缩小。默认 11.5。"));
+
+        _fontWeightBox = new ComboBox { MinWidth = 180, HorizontalAlignment = HorizontalAlignment.Left };
+        _fontWeightBox.Items.Add("纤细（Light）");
+        _fontWeightBox.Items.Add("常规（Regular）");
+        _fontWeightBox.Items.Add("中等（Medium）");
+        _fontWeightBox.Items.Add("半粗（SemiBold）");
+        panel.Children.Add(Field("歌词字重", _fontWeightBox,
+            "同时作用于当前行歌词与歌名。默认常规。"));
+
+        _lyricsCollapsedCheck = new CheckBox { Content = "默认收起歌词区（点歌词区右上角箭头可随时展开）" };
+        panel.Children.Add(Field("歌词区", _lyricsCollapsedCheck,
+            "收起后只保留当前一句，上下句与 AI 译文都隐藏，给课件区腾出空间。"));
 
         _ktvCheck = new CheckBox { Content = "KTV 逐字高亮（当前行按播放进度从左到右点亮）" };
         _duetCheck = new CheckBox { Content = "对唱分列（识别「男：/女：」标签，男声左对齐、女声右对齐）" };
@@ -771,6 +785,14 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         settings.EnableMedia = _moduleMediaCheck?.IsChecked ?? settings.EnableMedia;
         if (_lyricsFontBox?.Value is { } fontSize) settings.LyricsFontSize = (double)fontSize;
         settings.EnableKtvHighlight = _ktvCheck?.IsChecked ?? settings.EnableKtvHighlight;
+        settings.FontWeightChoice = (_fontWeightBox?.SelectedIndex ?? 1) switch
+        {
+            0 => "light",
+            2 => "medium",
+            3 => "semibold",
+            _ => "normal",
+        };
+        settings.LyricsCollapsed = _lyricsCollapsedCheck?.IsChecked ?? settings.LyricsCollapsed;
         settings.EnableDuetLayout = _duetCheck?.IsChecked ?? settings.EnableDuetLayout;
 
         settings.EnableWhiteboard = _moduleWhiteboardCheck?.IsChecked ?? settings.EnableWhiteboard;
@@ -840,6 +862,14 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         if (_moduleMediaCheck is not null) _moduleMediaCheck.IsChecked = _settings.EnableMedia;
         if (_lyricsFontBox is not null) _lyricsFontBox.Value = (decimal)_settings.LyricsFontSize;
         if (_ktvCheck is not null) _ktvCheck.IsChecked = _settings.EnableKtvHighlight;
+        if (_fontWeightBox is not null) _fontWeightBox.SelectedIndex = _settings.FontWeightChoice switch
+        {
+            "light" => 0,
+            "medium" => 2,
+            "semibold" => 3,
+            _ => 1,
+        };
+        if (_lyricsCollapsedCheck is not null) _lyricsCollapsedCheck.IsChecked = _settings.LyricsCollapsed;
         if (_duetCheck is not null) _duetCheck.IsChecked = _settings.EnableDuetLayout;
 
         if (_moduleWhiteboardCheck is not null) _moduleWhiteboardCheck.IsChecked = _settings.EnableWhiteboard;

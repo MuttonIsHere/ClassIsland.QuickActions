@@ -205,7 +205,7 @@
         <!-- 1px 内高光：玻璃开时换成上亮下暗的渐变描边 -->
         <Border x:Name="PanelEdge" CornerRadius="16" BorderThickness="1" BorderBrush="#22FFFFFF" IsHitTestVisible="False" />
 
-        <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="12,0,12,10">
+        <Grid x:Name="PanelContent" RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="12,0,12,10">
 
           <!-- 标题（纯文字 + 1px 渐变强调条；顶留 20px 呼吸位，任何东西都不许压上来） -->
           <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="2,20,2,14">
@@ -236,7 +236,7 @@
           <!-- 四个折叠分区（滚动；滚动条整条隐藏，避免撕裂玻璃质感） -->
           <ScrollViewer x:Name="GroupScroll" Grid.Row="2"
                         VerticalScrollBarVisibility="Hidden"
-                        HorizontalScrollBarVisibility="Hidden">
+                        HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="GroupStack" Spacing="8">
 
               <!-- 🎵 媒体与控制 -->
@@ -314,8 +314,8 @@
                           </Grid>
                         </StackPanel>
 
-                        <!-- 控制行：上一首 / 播放 / 下一首（循环、音量都交给系统） -->
-                        <Grid ColumnDefinitions="Auto,Auto,Auto">
+                        <!-- 控制行：上一首 / 播放 / 下一首（循环、音量都交给系统）；整组居中 -->
+                        <Grid ColumnDefinitions="Auto,Auto,Auto" HorizontalAlignment="Center">
                           <Border x:Name="MediaPrevButton" Width="44" Height="34" CornerRadius="9"
                                   Background="#14FFFFFF" Cursor="Hand" Margin="0,0,4,0"
                                   PointerPressed="OnMediaPreviousPressed" ToolTip.Tip="上一首">
@@ -362,25 +362,42 @@
                           </Border>
                         </Grid>
 
-                        <!-- 歌词：上句 / 当前句（KTV 逐字高亮）/ 下句 + AI 中文翻译 -->
+                        <!-- 歌词：可折叠；上句 / 当前句 / 下句 + AI 中文翻译。
+                             宽度不够时允许换行把「胶囊」撑开，不再截断成省略号。 -->
                         <Border x:Name="LyricsPanel" IsVisible="False"
                                 Background="#0CFFFFFF" BorderBrush="#12FFFFFF" BorderThickness="1"
                                 CornerRadius="10" Padding="10,8">
                           <StackPanel Spacing="5">
-                            <TextBlock x:Name="LyricsPrevText" Text="" FontSize="8.8" FontWeight="Light"
+                            <Grid ColumnDefinitions="*,Auto">
+                              <TextBlock Text="歌词" FontSize="8" LetterSpacing="1.4"
+                                         Foreground="#7E96AE" Opacity="0.65" VerticalAlignment="Center" />
+                              <Border Grid.Column="1" x:Name="LyricsCollapseChip" Width="20" Height="18"
+                                      CornerRadius="5" Background="#12FFFFFF" Cursor="Hand"
+                                      ToolTip.Tip="收起 / 展开歌词" PointerPressed="OnLyricsCollapsePressed">
+                                <Path x:Name="LyricsCollapseChevron" Data="M2,6 L10,6 L6,10.5 Z"
+                                      Fill="#9FB4C9" Stretch="Uniform" Width="9" Height="9"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+                              </Border>
+                            </Grid>
+                            <TextBlock x:Name="LyricsPrevText" Text="" FontSize="9.2" FontWeight="Light"
                                        Foreground="#A9BFD3" Opacity="0.6"
-                                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                       TextWrapping="Wrap" MaxLines="2" />
                             <TextBlock x:Name="LyricsCurrentText" Text="正在匹配歌词…" FontSize="11.5"
                                        FontWeight="Normal" Foreground="#F4F9FF"
-                                       TextWrapping="NoWrap" MaxLines="1"
-                                       TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="LyricsNextText" Text="" FontSize="8.8" FontWeight="Light"
+                                       TextWrapping="Wrap" MaxLines="4">
+                              <TextBlock.Transitions>
+                                <Transitions>
+                                  <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut" />
+                                  <ThicknessTransition Property="Margin" Duration="0:0:0.18" Easing="CubicEaseOut" />
+                                </Transitions>
+                              </TextBlock.Transitions>
+                            </TextBlock>
+                            <TextBlock x:Name="LyricsNextText" Text="" FontSize="9.2" FontWeight="Light"
                                        Foreground="#A9BFD3" Opacity="0.6"
-                                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                       TextWrapping="Wrap" MaxLines="2" />
                             <TextBlock x:Name="LyricsTransText" Text="" IsVisible="False"
-                                       FontSize="8.8" FontWeight="Light" Foreground="#A6C6E4" Opacity="0.78"
-                                       TextWrapping="Wrap" MaxLines="2" Margin="0,1,0,0"
-                                       TextTrimming="CharacterEllipsis" />
+                                       FontSize="9.2" FontWeight="Light" Foreground="#A6C6E4" Opacity="0.78"
+                                       TextWrapping="Wrap" MaxLines="3" Margin="0,1,0,0" />
                           </StackPanel>
                         </Border>
                       </StackPanel>
@@ -558,7 +575,7 @@
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v2.0.0-beta.2" FontSize="9" LetterSpacing="0.5"
+            <TextBlock Grid.Column="2" Text="v2.0.0-beta.3" FontSize="9" LetterSpacing="0.5"
                        Foreground="#41586C" Opacity="0.85" VerticalAlignment="Center" />
           </Grid>
         </Grid>
