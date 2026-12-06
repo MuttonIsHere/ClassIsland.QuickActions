@@ -1502,15 +1502,17 @@ public partial class SidebarWindow : Window
     {
         try
         {
-            var scale = RenderScaling > 0 ? RenderScaling : 1.0;
-            var bounds = PanelRoot.Bounds;
+            // 截图固定 1:1（96 DPI）：高缩放下按 RenderScaling 放大再显示会被二次缩放，
+            // 中文字重看起来「发胖变形」。这里只用于自检，不影响真实 UI。
             var pixelSize = new PixelSize(
-                Math.Max(1, (int)Math.Round(bounds.Width * scale)),
-                Math.Max(1, (int)Math.Round(bounds.Height * scale)));
+                Math.Max(1, (int)Math.Round(ClientSize.Width)),
+                Math.Max(1, (int)Math.Round(ClientSize.Height)));
 
             using var rtb = new Avalonia.Media.Imaging.RenderTargetBitmap(
-                pixelSize, new Avalonia.Vector(96 * scale, 96 * scale));
-            rtb.Render(PanelRoot);
+                pixelSize, new Avalonia.Vector(96, 96));
+
+            // 必须渲染整个窗口（this）：只渲染 PanelRoot 会在高 DPI 下被水平拉伸，字体变胖。
+            rtb.Render(this);
             rtb.Save(path);
             PluginLog.Info($"侧边栏自渲染截图已保存：{path}（{pixelSize.Width}x{pixelSize.Height}）");
         }

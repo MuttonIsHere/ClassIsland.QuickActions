@@ -5,6 +5,7 @@
         x:DataType="ui:SidebarWindow"
         Title="QuickActions 控制中心"
         Width="290" Height="492"
+        FontFamily="Microsoft YaHei UI, Microsoft YaHei, Segoe UI"
         SystemDecorations="None"
         CanResize="False" CanMinimize="False" CanMaximize="False"
         ShowInTaskbar="False"
