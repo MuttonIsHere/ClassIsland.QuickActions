@@ -386,7 +386,7 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         panel.Children.Add(Field("歌词区", _lyricsCollapsedCheck,
             "收起后只保留当前一句，上下句与 AI 译文都隐藏，给课件区腾出空间。"));
 
-        _ktvCheck = new CheckBox { Content = "KTV 逐字高亮（当前行按播放进度从左到右点亮）" };
+        _ktvCheck = new CheckBox { Content = "KTV 逐字高亮（单行歌词按进度点亮；换行成多行时整句统一色）" };
         _duetCheck = new CheckBox { Content = "对唱分列（识别「男：/女：」标签，男声左对齐、女声右对齐）" };
         panel.Children.Add(Field("歌词动效", StackWith(_ktvCheck, _duetCheck),
             "对唱标签来自歌词文件本身；没有标签的歌按独唱处理。"));

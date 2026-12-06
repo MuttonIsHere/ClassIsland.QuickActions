@@ -785,6 +785,9 @@ internal sealed class HarnessApp : Application
         // 截图/自检期间关掉「点外面自动收起」：用户一碰鼠标面板就被收起，就拍不到展开态了。
         settings.CollapseOnOutsideClick = false;
 
+        // 本轮自检主题：打开 KTV 逐字高亮，用来验证「多行歌词不再两行同时逐字」
+        settings.EnableKtvHighlight = true;
+
         var sidebar = new SidebarWindow(settings, () => HarnessLog.Write("persist requested by window"), system, null, null, demoSlides);
 
         if (options.ShowMediaCard)
@@ -911,6 +914,20 @@ internal sealed class HarnessApp : Application
                     @"C://Users//36896//WorkBuddy//2026-12-04-22-18-25//QuickActions//artifacts//lyrics-anim-3.png");
                 HarnessLog.Write("lyrics animation frames saved");
             }, TimeSpan.FromMilliseconds(4900));
+
+            // 单行 KTV 对照：这一行应当有「左亮右暗」的逐字切分
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.PreviewLyrics("第一句", "从出生那年就飘着", "第三句",
+                    speaker: "", translation: "", ktvRatio: 0.45);
+            }, TimeSpan.FromMilliseconds(5100));
+
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.SaveShot(
+                    @"C://Users//36896//WorkBuddy//2026-12-04-22-18-25//QuickActions//artifacts//lyrics-ktv-single.png");
+                HarnessLog.Write("ktv single-line frame saved");
+            }, TimeSpan.FromMilliseconds(5350));
 
             DispatcherTimer.RunOnce(() =>
             {

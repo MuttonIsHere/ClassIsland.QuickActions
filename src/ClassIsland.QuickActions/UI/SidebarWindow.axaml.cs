@@ -25,6 +25,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -79,12 +80,16 @@ public partial class SidebarWindow : Window
     private double _ktvTextWidth;
     private string _fontFamilyName = "Microsoft YaHei UI";
     private string _lastLyricCurrent = string.Empty;
+    private int _lyricVisualLines = 1;
     private double _ktvRatioApplied = -1;
     private DateTime _ktvLastTick = DateTime.UtcNow;
     private readonly DispatcherTimer? _systemStateTimer;
     private readonly DispatcherTimer? _mediaTimelineTimer;
     private readonly DispatcherTimer _marqueeTimer;
     private readonly TranslateTransform _titleShift = new();
+    private static readonly Regex LyricTokenRegex = new(
+        @"[A-Za-z0-9'’]+|\s+|[\u2E80-\u9FFF\u3000-\u303F\uFF00-\uFFEF]",
+        RegexOptions.Compiled);
     private readonly TranslateTransform _artistShift = new();
     private Color _lastAccent = Color.Parse("#5A6B7B");
     private Color? _previewAccent;
@@ -1108,6 +1113,45 @@ public partial class SidebarWindow : Window
         UpdateLyricsPanel();
     }
 
+    /// <summary>
+    /// 估算一段文字在给定宽度下会折成几行（中文按字断行，西文按词断行）。
+    /// 用于判断「能不能做逐字高亮」——多行时横向渐变会把两行一起点亮。
+    /// </summary>
+    private int CountVisualLines(string text, double fontSize, double maxWidth)
+    {
+        if (string.IsNullOrWhiteSpace(text) || maxWidth <= 4)
+        {
+            return 1;
+        }
+
+        var lines = 1;
+        var current = string.Empty;
+
+        foreach (Match m in LyricTokenRegex.Matches(text))
+        {
+            var token = m.Value;
+            var candidate = current + token;
+
+            if (MeasureLyricWidth(candidate, fontSize) <= maxWidth)
+            {
+                current = candidate;
+                continue;
+            }
+
+            if (current.Trim().Length == 0)
+            {
+                // 单个 token 就超宽：只能让它自己占一行。
+                current = token;
+                continue;
+            }
+
+            lines++;
+            current = token.TrimStart();
+        }
+
+        return lines;
+    }
+
     /// <summary>按设置应用歌词 / 歌名字重。</summary>
     private void ApplyLyricFontWeight()
     {
@@ -1338,6 +1382,11 @@ public partial class SidebarWindow : Window
             LyricsCurrentText.Width = double.NaN;
         }
 
+        // 视觉行数：用来判断能不能做逐字高亮（见 ApplyKtvBrush）。
+        _lyricVisualLines = _settings.EnableKtvHighlight
+            ? CountVisualLines(_lyrics?.Current ?? string.Empty, _settings.LyricsFontSize, available)
+            : 1;
+
         // MaxWidth 必须给：ScrollViewer 测量内容时宽度可能是无限的，
         // 不加约束的话 TextBlock 会按整句宽度撑开，把整个卡片顶出面板（右边被裁掉）。
         LyricsCurrentText.MaxWidth = available;
@@ -1373,6 +1422,15 @@ public partial class SidebarWindow : Window
     {
         if (_lyrics is null || !_lyrics.HasLyrics)
         {
+            return;
+        }
+
+        // 渐变切分只对「单行」歌词成立：一块 TextBlock 里画刷是横跨整个控件的，
+        // 文字一旦换行成两行，两行会同时被逐字点亮（那是 bug，不是效果）。
+        // 所以多行时直接整句统一色，不做逐字。
+        if (_lyricVisualLines > 1)
+        {
+            LyricsCurrentText.Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xF4, 0xF9, 0xFF));
             return;
         }
 
@@ -1869,20 +1927,31 @@ public partial class SidebarWindow : Window
             : Avalonia.Layout.HorizontalAlignment.Left;
 
         var cut = Math.Clamp(ktvRatio, 0, 1);
-        var sung = Lighten(_lastAccent, 0.55);
-        var unsung = Color.FromArgb(0x9A, 0xE4, 0xEE, 0xFA);
-        LyricsCurrentText.Foreground = new LinearGradientBrush
+        var visualLines = CountVisualLines(current, _settings.LyricsFontSize, available);
+        _lyricVisualLines = visualLines;
+
+        if (visualLines > 1)
         {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-            EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
-            GradientStops =
+            // 多行歌词：整句统一色，不做逐字（横向渐变会把两行同时点亮）
+            LyricsCurrentText.Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xF4, 0xF9, 0xFF));
+        }
+        else
+        {
+            var sung = Lighten(_lastAccent, 0.55);
+            var unsung = Color.FromArgb(0x9A, 0xE4, 0xEE, 0xFA);
+            LyricsCurrentText.Foreground = new LinearGradientBrush
             {
-                new GradientStop(sung, 0),
-                new GradientStop(sung, cut),
-                new GradientStop(unsung, Math.Min(1, cut + 0.0005)),
-                new GradientStop(unsung, 1),
-            },
-        };
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(sung, 0),
+                    new GradientStop(sung, cut),
+                    new GradientStop(unsung, Math.Min(1, cut + 0.0005)),
+                    new GradientStop(unsung, 1),
+                },
+            };
+        }
 
         LyricsTransText.Text = translation;
         LyricsTransText.IsVisible = !string.IsNullOrWhiteSpace(translation);
