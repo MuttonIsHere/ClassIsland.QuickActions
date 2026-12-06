@@ -77,10 +77,16 @@ public sealed class QuickActionsSettings
     public double LyricsFontSize { get; set; } = 11.5;
 
     /// <summary>逐字高亮（KTV 效果）：当前行按播放进度从左到右点亮。</summary>
-    public bool EnableKtvHighlight { get; set; } = true;
+    public bool EnableKtvHighlight { get; set; }
 
     /// <summary>对唱分列：识别「男：/女：」标签，男声左对齐、女声右对齐。</summary>
     public bool EnableDuetLayout { get; set; } = true;
+
+    /// <summary>界面字体：harmonyos（内置）/ yahei / segoe / custom。</summary>
+    public string FontChoice { get; set; } = "harmonyos";
+
+    /// <summary>FontChoice = custom 时使用的系统字体族名（例如 "MiSans"）。</summary>
+    public string CustomFontFamily { get; set; } = string.Empty;
 
     // ── AI 大模型 ────────────────────────────────────────────────────────
 
@@ -183,6 +189,16 @@ public sealed class QuickActionsSettings
         // 歌词字号：太小看不见、太大把卡片撑爆。
         LyricsFontSize = Math.Clamp(
             double.IsFinite(LyricsFontSize) && LyricsFontSize > 0 ? LyricsFontSize : 11.5, 9.5, 15);
+
+        // 字体选择：只做白名单归一，未知值退回内置 HarmonyOS Sans。
+        FontChoice = (FontChoice ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "yahei" => "yahei",
+            "segoe" => "segoe",
+            "custom" => "custom",
+            _ => "harmonyos",
+        };
+        CustomFontFamily = (CustomFontFamily ?? string.Empty).Trim();
 
         // AI 配置：只做格式清理，绝不校验 Key 是否有效（离线也要能存）。
         AiBaseUrl = (AiBaseUrl ?? string.Empty).Trim().TrimEnd('/');

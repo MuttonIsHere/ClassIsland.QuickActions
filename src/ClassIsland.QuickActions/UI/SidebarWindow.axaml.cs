@@ -77,6 +77,7 @@ public partial class SidebarWindow : Window
     private readonly AiService? _ai;
 
     private double _ktvTextWidth;
+    private string _fontFamilyName = "Microsoft YaHei UI";
     private double _ktvRatioApplied = -1;
     private DateTime _ktvLastTick = DateTime.UtcNow;
     private readonly DispatcherTimer? _systemStateTimer;
@@ -213,6 +214,7 @@ public partial class SidebarWindow : Window
 
         ApplyEdge();
         ApplyGeometry(expanded: false);
+        ApplyFont();
         ApplyGlass();
         ApplyModuleOrder();
         ApplyTheme(ResolveThemeColor());
@@ -386,6 +388,7 @@ public partial class SidebarWindow : Window
             ApplyEdge();
             ApplyGeometry(_expanded);
             _panelShift.X = _expanded ? 0 : CollapsedOffset;
+            ApplyFont();
             ApplyGlass();
             ApplyModuleOrder();
             ApplyTheme(ResolveThemeColor());
@@ -1040,6 +1043,35 @@ public partial class SidebarWindow : Window
     /// 玻璃开：半透明深蓝 + 1px 上亮下暗渐变高光（视觉上的「液态玻璃」）。
     /// 玻璃关：退回不透明纯色，老机器/核显/远程桌面更轻。
     /// </summary>
+    /// <summary>
+    /// 界面字体族：内置 HarmonyOS Sans SC（随程序集嵌入）优先，其余是系统字体或用户自填。
+    /// 自定义字体名不存在时 Avalonia 会静默回退，不会崩。
+    /// </summary>
+    private static string ResolveFontFamily(QuickActionsSettings settings) => settings.FontChoice switch
+    {
+        "yahei" => "Microsoft YaHei UI, Microsoft YaHei",
+        "segoe" => "Segoe UI, Microsoft YaHei UI",
+        "custom" => string.IsNullOrWhiteSpace(settings.CustomFontFamily)
+            ? "Microsoft YaHei UI"
+            : settings.CustomFontFamily,
+        _ => "avares://ClassIsland.QuickActions/Assets/Fonts#HarmonyOS Sans SC, Microsoft YaHei UI",
+    };
+
+    private void ApplyFont()
+    {
+        try
+        {
+            _fontFamilyName = ResolveFontFamily(_settings);
+            FontFamily = FontFamily.Parse(_fontFamilyName);
+        }
+        catch (Exception ex)
+        {
+            // 字体解析失败就保留 XAML 里的默认字体，绝不影响功能。
+            PluginLog.Warn("界面字体应用失败，沿用默认字体：" + ex.Message);
+            _fontFamilyName = "Microsoft YaHei UI";
+        }
+    }
+
     private void ApplyGlass()
     {
         if (_settings.EnableGlassEffect)
@@ -1147,9 +1179,9 @@ public partial class SidebarWindow : Window
         // 字号跟随设置（设置页「歌词字号」热应用）
         var size = _settings.LyricsFontSize;
         LyricsCurrentText.FontSize = size;
-        LyricsPrevText.FontSize = size * 0.78;
-        LyricsNextText.FontSize = size * 0.78;
-        LyricsTransText.FontSize = size * 0.78;
+        LyricsPrevText.FontSize = size * 0.84;
+        LyricsNextText.FontSize = size * 0.84;
+        LyricsTransText.FontSize = size * 0.84;
 
         if (_lyrics.HasLyrics)
         {
@@ -1202,9 +1234,7 @@ public partial class SidebarWindow : Window
     {
         var speaker = _settings.EnableDuetLayout ? _lyrics?.CurrentSpeaker ?? string.Empty : string.Empty;
         var right = speaker == "女";
-        var align = speaker == "女" ? TextAlignment.Right
-            : speaker == "男" ? TextAlignment.Left
-            : TextAlignment.Center;
+        var align = speaker == "女" ? TextAlignment.Right : TextAlignment.Left;
 
         LyricsCurrentText.TextAlignment = align;
         LyricsPrevText.TextAlignment = align;
@@ -1217,12 +1247,10 @@ public partial class SidebarWindow : Window
         LyricsCurrentText.Width = Math.Min(available, Math.Max(24, _ktvTextWidth));
         LyricsCurrentText.HorizontalAlignment = right
             ? Avalonia.Layout.HorizontalAlignment.Right
-            : speaker == "男"
-                ? Avalonia.Layout.HorizontalAlignment.Left
-                : Avalonia.Layout.HorizontalAlignment.Center;
+            : Avalonia.Layout.HorizontalAlignment.Left;
     }
 
-    private static double MeasureLyricWidth(string text, double fontSize)
+    private double MeasureLyricWidth(string text, double fontSize)
     {
         try
         {
@@ -1230,7 +1258,7 @@ public partial class SidebarWindow : Window
                 string.IsNullOrEmpty(text) ? "M" : text,
                 System.Globalization.CultureInfo.CurrentCulture,
                 FlowDirection.LeftToRight,
-                new Typeface(FontFamily.Parse("Segoe UI, Microsoft YaHei UI")),
+                new Typeface(FontFamily.Parse(_fontFamilyName)),
                 fontSize,
                 Brushes.White);
             return Math.Ceiling(formatted.Width) + 2;
@@ -1258,7 +1286,7 @@ public partial class SidebarWindow : Window
         _ktvRatioApplied = ratio;
 
         var sung = Lighten(_lastAccent, 0.55);
-        var unsung = Color.FromArgb(0x52, 0xDF, 0xEA, 0xF7);
+        var unsung = Color.FromArgb(0x9A, 0xE4, 0xEE, 0xFA);
 
         var cut = Math.Clamp(ratio, 0, 1);
         var brush = new LinearGradientBrush
@@ -1717,9 +1745,7 @@ public partial class SidebarWindow : Window
 
         // 与真实逻辑同一套：对唱对齐 + 收窄宽度 + KTV 渐变
         var right = speaker == "女";
-        var align = speaker == "女" ? TextAlignment.Right
-            : speaker == "男" ? TextAlignment.Left
-            : TextAlignment.Center;
+        var align = speaker == "女" ? TextAlignment.Right : TextAlignment.Left;
         LyricsCurrentText.TextAlignment = align;
         LyricsPrevText.TextAlignment = align;
         LyricsNextText.TextAlignment = align;
@@ -1729,13 +1755,11 @@ public partial class SidebarWindow : Window
         LyricsCurrentText.Width = Math.Min(available, Math.Max(24, width));
         LyricsCurrentText.HorizontalAlignment = right
             ? Avalonia.Layout.HorizontalAlignment.Right
-            : speaker == "男"
-                ? Avalonia.Layout.HorizontalAlignment.Left
-                : Avalonia.Layout.HorizontalAlignment.Center;
+            : Avalonia.Layout.HorizontalAlignment.Left;
 
         var cut = Math.Clamp(ktvRatio, 0, 1);
         var sung = Lighten(_lastAccent, 0.55);
-        var unsung = Color.FromArgb(0x52, 0xDF, 0xEA, 0xF7);
+        var unsung = Color.FromArgb(0x9A, 0xE4, 0xEE, 0xFA);
         LyricsCurrentText.Foreground = new LinearGradientBrush
         {
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),

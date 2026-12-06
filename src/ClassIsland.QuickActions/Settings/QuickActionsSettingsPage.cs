@@ -53,6 +53,8 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     private CheckBox? _expandOnStartupCheck;
     private CheckBox? _dockChipCheck;
     private CheckBox? _glassCheck;
+    private ComboBox? _fontChoiceBox;
+    private TextBox? _fontCustomBox;
     private ComboBox? _themeModeBox;
     private TextBox? _customColorBox;
     private ListBox? _moduleOrderList;
@@ -286,6 +288,20 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
             Content = "液态玻璃质感（半透明 + 1px 内高光；老机器 / 远程桌面可关闭）",
         };
         panel.Children.Add(Field("外观", _glassCheck, "关掉后是不透明深色底，最省显存。"));
+
+        _fontChoiceBox = new ComboBox { MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Left };
+        _fontChoiceBox.Items.Add("内置 HarmonyOS Sans SC（推荐）");
+        _fontChoiceBox.Items.Add("系统 微软雅黑 UI");
+        _fontChoiceBox.Items.Add("系统 Segoe UI（英文数字更精致）");
+        _fontChoiceBox.Items.Add("自定义字体名");
+        _fontCustomBox = new TextBox
+        {
+            Watermark = "系统里已安装的字体族名，例如 MiSans",
+            Width = 260,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        panel.Children.Add(Field("界面字体", StackWith(_fontChoiceBox, _fontCustomBox),
+            "内置的 HarmonyOS Sans SC 随插件一起嵌入（约 16MB），不依赖系统。字体名填错不会崩，会自动退回系统字体。"));
 
         _themeModeBox = new ComboBox { MinWidth = 220, HorizontalAlignment = HorizontalAlignment.Left };
         _themeModeBox.Items.Add("跟随封面（莫奈取色）");
@@ -724,6 +740,17 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         settings.ExpandOnStartup = _expandOnStartupCheck?.IsChecked ?? settings.ExpandOnStartup;
         settings.ShowDockChip = _dockChipCheck?.IsChecked ?? settings.ShowDockChip;
         settings.EnableGlassEffect = _glassCheck?.IsChecked ?? settings.EnableGlassEffect;
+        settings.FontChoice = (_fontChoiceBox?.SelectedIndex ?? 0) switch
+        {
+            1 => "yahei",
+            2 => "segoe",
+            3 => "custom",
+            _ => "harmonyos",
+        };
+        if (!string.IsNullOrWhiteSpace(_fontCustomBox?.Text))
+        {
+            settings.CustomFontFamily = _fontCustomBox.Text.Trim();
+        }
 
         settings.ThemeMode = (_themeModeBox?.SelectedIndex ?? 0) switch
         {
@@ -789,6 +816,14 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         if (_expandOnStartupCheck is not null) _expandOnStartupCheck.IsChecked = _settings.ExpandOnStartup;
         if (_dockChipCheck is not null) _dockChipCheck.IsChecked = _settings.ShowDockChip;
         if (_glassCheck is not null) _glassCheck.IsChecked = _settings.EnableGlassEffect;
+        if (_fontChoiceBox is not null) _fontChoiceBox.SelectedIndex = _settings.FontChoice switch
+        {
+            "yahei" => 1,
+            "segoe" => 2,
+            "custom" => 3,
+            _ => 0,
+        };
+        if (_fontCustomBox is not null) _fontCustomBox.Text = _settings.CustomFontFamily;
         if (_themeModeBox is not null) _themeModeBox.SelectedIndex = _settings.ThemeMode switch
         {
             "blue" => 1,

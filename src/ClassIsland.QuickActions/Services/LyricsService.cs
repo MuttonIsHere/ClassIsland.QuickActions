@@ -42,6 +42,11 @@ public sealed class LyricsService : IDisposable
         @"^\s*[\[【(（]?\s*(?<who>男声|女声|男|女|合|合唱|M|F|A|B)\s*[\]】)）]?\s*[:：]\s*",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    // 制作信息行（作词/作曲/编曲…）：三行歌词里它们只是噪音，直接跳过。
+    private static readonly Regex MetaLine = new(
+        @"^\s*(作词|作曲|编曲|制作人|混音|母带|录音|和声|吉他|贝斯|鼓|监制|出品|OP|SP|Producer|Composer|Lyricist)\s*[:：]",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     private static readonly string[] VersionWords =
     {
         "live", "remix", "cover", "instrumental", "karaoke", "伴奏", "纯音乐",
@@ -495,7 +500,7 @@ public sealed class LyricsService : IDisposable
             }
 
             var text = WebUtility.HtmlDecode(TimeTag.Replace(line, string.Empty)).Trim();
-            if (text.Length == 0)
+            if (text.Length == 0 || MetaLine.IsMatch(text))
             {
                 continue;
             }
