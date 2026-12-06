@@ -5,7 +5,7 @@
         x:DataType="ui:SidebarWindow"
         Title="QuickActions 控制中心"
         Width="290" Height="492"
-        FontFamily="Microsoft YaHei UI, Microsoft YaHei, Segoe UI"
+        FontFamily="Segoe UI, Microsoft YaHei UI, Microsoft YaHei"
         SystemDecorations="None"
         CanResize="False" CanMinimize="False" CanMaximize="False"
         ShowInTaskbar="False"
@@ -37,9 +37,9 @@
                   HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
           <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="1">
-            <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="#F0F6FC" />
-            <TextBlock Text="{Binding Subtitle}" FontSize="10.5" Foreground="#8AA1B8"
-                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+            <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="Medium" Foreground="#F0F6FC" />
+            <TextBlock Text="{Binding Subtitle}" FontSize="10.5" FontWeight="Light" Foreground="#8AA1B8"
+                       Opacity="0.75" TextTrimming="CharacterEllipsis" MaxLines="1" />
           </StackPanel>
         </Grid>
       </Border>
@@ -171,8 +171,8 @@
                     HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="2">
-              <TextBlock Text="控制中心" FontSize="15" FontWeight="SemiBold" Foreground="#F3F8FE" />
-              <TextBlock Text="QUICK ACTIONS" FontSize="8.5" LetterSpacing="1.4" Foreground="#7E96AE" />
+              <TextBlock Text="控制中心" FontSize="15.5" FontWeight="SemiBold" Foreground="#F3F8FE" />
+              <TextBlock Text="QUICK ACTIONS" FontSize="8" LetterSpacing="2.6" Foreground="#7E96AE" />
             </StackPanel>
             <Border Grid.Column="2" x:Name="CollapseChip" Width="26" Height="26" CornerRadius="8"
                     Background="#14FFFFFF" VerticalAlignment="Top" Cursor="Hand"
@@ -198,7 +198,7 @@
                   <Grid x:Name="GroupMediaHeader" ColumnDefinitions="Auto,*,Auto" Cursor="Hand"
                         PointerPressed="OnGroupMediaToggle">
                     <TextBlock Text="🎵" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="媒体与控制" FontSize="12.5" FontWeight="SemiBold"
+                    <TextBlock Grid.Column="1" Text="媒体与控制" FontSize="12" FontWeight="Medium"
                                Foreground="#DCE9F7" Margin="7,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="2" x:Name="GroupMediaChevron" Text="▾" FontSize="11"
                                Foreground="#6E869C" VerticalAlignment="Center" />
@@ -224,11 +224,12 @@
 
                           <StackPanel Grid.Column="1" Margin="9,0,6,0" VerticalAlignment="Center" Spacing="3">
                             <Canvas x:Name="MediaTitleCanvas" Height="18" ClipToBounds="True">
-                              <TextBlock x:Name="MediaTitleText" Text="暂无播放" FontSize="12.5" FontWeight="SemiBold"
+                              <TextBlock x:Name="MediaTitleText" Text="暂无播放" FontSize="13" FontWeight="Normal"
                                          Foreground="#EAF3FF" TextWrapping="NoWrap" Canvas.Left="0" />
                             </Canvas>
                             <Canvas x:Name="MediaArtistCanvas" Height="15" ClipToBounds="True">
-                              <TextBlock x:Name="MediaArtistText" Text="—" FontSize="10.5" Foreground="#8FA6BC"
+                              <TextBlock x:Name="MediaArtistText" Text="—" FontSize="10" FontWeight="Light"
+                                         Foreground="#8FA6BC" Opacity="0.7"
                                          TextWrapping="NoWrap" Canvas.Left="0" />
                             </Canvas>
                           </StackPanel>
@@ -254,9 +255,12 @@
                                      Canvas.Left="0" Canvas.Top="2" IsVisible="False" />
                           </Canvas>
                           <Grid ColumnDefinitions="Auto,*,Auto">
-                            <TextBlock x:Name="MediaPositionText" Text="0:00" FontSize="9.5" Foreground="#7E96AE" />
+                            <TextBlock x:Name="MediaPositionText" Text="0:00" FontSize="9.5"
+                                       FontFamily="Consolas, Segoe UI" FontWeight="Light"
+                                       Foreground="#7E96AE" Opacity="0.7" />
                             <TextBlock Grid.Column="2" x:Name="MediaDurationText" Text="0:00" FontSize="9.5"
-                                       Foreground="#7E96AE" />
+                                       FontFamily="Consolas, Segoe UI" FontWeight="Light"
+                                       Foreground="#7E96AE" Opacity="0.7" />
                           </Grid>
                         </StackPanel>
 
@@ -312,13 +316,15 @@
                         <Border x:Name="LyricsPanel" IsVisible="False"
                                 Background="#0FFFFFFF" BorderBrush="#14FFFFFF" BorderThickness="1"
                                 CornerRadius="9" Padding="8,6">
-                          <StackPanel Spacing="2">
-                            <TextBlock x:Name="LyricsPrevText" Text="" FontSize="9.5" Foreground="#6E869C"
+                          <StackPanel Spacing="4">
+                            <TextBlock x:Name="LyricsPrevText" Text="" FontSize="9" FontWeight="Light"
+                                       Foreground="#8FA6BC" Opacity="0.5"
                                        TextTrimming="CharacterEllipsis" MaxLines="1" />
-                            <TextBlock x:Name="LyricsCurrentText" Text="正在匹配歌词…" FontSize="11.5"
-                                       FontWeight="SemiBold" Foreground="#EAF3FF" TextWrapping="Wrap"
+                            <TextBlock x:Name="LyricsCurrentText" Text="正在匹配歌词…" FontSize="10.5"
+                                       FontWeight="Medium" Foreground="#F2F8FF" TextWrapping="Wrap"
                                        MaxLines="2" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="LyricsNextText" Text="" FontSize="9.5" Foreground="#6E869C"
+                            <TextBlock x:Name="LyricsNextText" Text="" FontSize="9" FontWeight="Light"
+                                       Foreground="#8FA6BC" Opacity="0.5"
                                        TextTrimming="CharacterEllipsis" MaxLines="1" />
                           </StackPanel>
                         </Border>
@@ -343,7 +349,7 @@
                   <Grid x:Name="GroupTeachingHeader" ColumnDefinitions="Auto,*,Auto" Cursor="Hand"
                         PointerPressed="OnGroupTeachingToggle">
                     <TextBlock Text="📊" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="课件与教学" FontSize="12.5" FontWeight="SemiBold"
+                    <TextBlock Grid.Column="1" Text="课件与教学" FontSize="12" FontWeight="Medium"
                                Foreground="#DCE9F7" Margin="7,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="2" x:Name="GroupTeachingChevron" Text="▾" FontSize="11"
                                Foreground="#6E869C" VerticalAlignment="Center" />
@@ -425,7 +431,7 @@
                   <Grid x:Name="GroupInkHeader" ColumnDefinitions="Auto,*,Auto" Cursor="Hand"
                         PointerPressed="OnGroupInkToggle">
                     <TextBlock Text="✏️" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="课堂批注" FontSize="12.5" FontWeight="SemiBold"
+                    <TextBlock Grid.Column="1" Text="课堂批注" FontSize="12" FontWeight="Medium"
                                Foreground="#DCE9F7" Margin="7,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="2" x:Name="GroupInkChevron" Text="▾" FontSize="11"
                                Foreground="#6E869C" VerticalAlignment="Center" />
@@ -449,7 +455,7 @@
                   <Grid x:Name="GroupSystemHeader" ColumnDefinitions="Auto,*,Auto" Cursor="Hand"
                         PointerPressed="OnGroupSystemToggle">
                     <TextBlock Text="⚙️" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="系统综合" FontSize="12.5" FontWeight="SemiBold"
+                    <TextBlock Grid.Column="1" Text="系统综合" FontSize="12" FontWeight="Medium"
                                Foreground="#DCE9F7" Margin="7,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="2" x:Name="GroupSystemChevron" Text="▾" FontSize="11"
                                Foreground="#6E869C" VerticalAlignment="Center" />
@@ -484,8 +490,8 @@
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v1.4.0" FontSize="10" Foreground="#5F7488"
-                       VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2" Text="v1.4.0-beta.3" FontSize="9.5" LetterSpacing="0.4"
+                       Foreground="#5F7488" VerticalAlignment="Center" />
           </Grid>
         </Grid>
       </Grid>
