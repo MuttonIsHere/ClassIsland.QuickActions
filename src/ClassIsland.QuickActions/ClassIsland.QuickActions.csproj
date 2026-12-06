@@ -14,9 +14,9 @@
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <AssemblyName>ClassIsland.QuickActions</AssemblyName>
     <RootNamespace>ClassIsland.QuickActions</RootNamespace>
-    <Version>1.4.0.3</Version>
-    <AssemblyVersion>1.4.0.3</AssemblyVersion>
-    <FileVersion>1.4.0.3</FileVersion>
+    <Version>1.4.0.4</Version>
+    <AssemblyVersion>1.4.0.4</AssemblyVersion>
+    <FileVersion>1.4.0.4</FileVersion>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <!--
       模块一需要 Core Audio 的 COM 接口（IMMDeviceEnumerator / IAudioEndpointVolume）。

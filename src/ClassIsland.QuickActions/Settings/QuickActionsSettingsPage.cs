@@ -38,6 +38,8 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     private CheckBox? _moduleSystemCheck;
     private CheckBox? _moduleMuteCheck;
     private CheckBox? _glassCheck;
+    private ComboBox? _themeModeBox;
+    private TextBox? _customColorBox;
     private ListBox? _moduleOrderList;
 
     private static readonly string[] ModuleOrderKeys = { "media", "teaching", "ink", "system" };
@@ -176,6 +178,28 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
             Margin = new Thickness(0, 2, 0, 8),
         };
         root.Children.Add(_glassCheck);
+
+        // ── 主题色（莫奈取色）──
+        root.Children.Add(Label("主题色"));
+        _themeModeBox = new ComboBox
+        {
+            Width = 220,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+            Margin = new Thickness(0, 2, 0, 4),
+        };
+        _themeModeBox.Items.Add("跟随封面（莫奈取色）");
+        _themeModeBox.Items.Add("系统蓝");
+        _themeModeBox.Items.Add("自定义颜色");
+        root.Children.Add(_themeModeBox);
+
+        _customColorBox = new TextBox
+        {
+            Watermark = "自定义颜色 #RRGGBB",
+            Width = 220,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        root.Children.Add(_customColorBox);
 
         // ── 模块排序 ──
         root.Children.Add(Label("模块排序"));
@@ -510,6 +534,16 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         settings.EnableMuteButton = _moduleMuteCheck?.IsChecked ?? settings.EnableMuteButton;
         settings.EnableGlassEffect = _glassCheck?.IsChecked ?? settings.EnableGlassEffect;
         settings.ModuleOrder = string.Join(",", _moduleOrder);
+        settings.ThemeMode = (_themeModeBox?.SelectedIndex ?? 0) switch
+        {
+            1 => "blue",
+            2 => "custom",
+            _ => "cover",
+        };
+        if (!string.IsNullOrWhiteSpace(_customColorBox?.Text))
+        {
+            settings.CustomThemeColor = _customColorBox.Text.Trim();
+        }
         settings.EnableWhiteboard = _moduleWhiteboardCheck?.IsChecked ?? settings.EnableWhiteboard;
         settings.EnableMedia = _moduleMediaCheck?.IsChecked ?? settings.EnableMedia;
         settings.EnableSlideResume = _moduleSlideCheck?.IsChecked ?? settings.EnableSlideResume;
@@ -545,6 +579,13 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         if (_moduleSystemCheck is not null) _moduleSystemCheck.IsChecked = _settings.EnableSystemControl;
         if (_moduleMuteCheck is not null) _moduleMuteCheck.IsChecked = _settings.EnableMuteButton;
         if (_glassCheck is not null) _glassCheck.IsChecked = _settings.EnableGlassEffect;
+        if (_themeModeBox is not null) _themeModeBox.SelectedIndex = _settings.ThemeMode switch
+        {
+            "blue" => 1,
+            "custom" => 2,
+            _ => 0,
+        };
+        if (_customColorBox is not null) _customColorBox.Text = _settings.CustomThemeColor;
         LoadModuleOrder();
         if (_moduleWhiteboardCheck is not null) _moduleWhiteboardCheck.IsChecked = _settings.EnableWhiteboard;
         if (_moduleMediaCheck is not null) _moduleMediaCheck.IsChecked = _settings.EnableMedia;

@@ -71,6 +71,12 @@ public sealed class QuickActionsSettings
     /// <summary>模块排序（逗号分隔的四个代号：media,teaching,ink,system）。</summary>
     public string ModuleOrder { get; set; } = "media,teaching,ink,system";
 
+    /// <summary>主题色模式：cover=跟随封面 / blue=系统蓝 / custom=自定义。</summary>
+    public string ThemeMode { get; set; } = "cover";
+
+    /// <summary>自定义主题色（#RRGGBB），ThemeMode=custom 时生效。</summary>
+    public string CustomThemeColor { get; set; } = "#3D9BEA";
+
     /// <summary>
     /// 实验性：是否显示「一键静音」按钮。<b>默认关闭</b> ——
     /// 部分声卡驱动在「解除静音」时会把主音量拨到 100%，容易把老师耳朵震聋。

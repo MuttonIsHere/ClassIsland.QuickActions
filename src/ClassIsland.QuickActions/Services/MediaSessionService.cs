@@ -41,7 +41,7 @@ public sealed class MediaSessionService : IDisposable
     // ── 封面 / 时间轴 / 循环 ──
     private Bitmap? _thumbnail;
     private string _thumbnailKey = string.Empty;
-    private Color _accentColor = Color.Parse("#3D9BEA");
+    private Color _accentColor = Color.Parse("#5A6B7B");
     private TimeSpan _position;
     private TimeSpan _duration;
     private MediaPlaybackAutoRepeatMode _repeatMode = MediaPlaybackAutoRepeatMode.None;
@@ -331,7 +331,7 @@ public sealed class MediaSessionService : IDisposable
 
         _thumbnail = null;
         _thumbnailKey = string.Empty;
-        _accentColor = Color.Parse("#3D9BEA");
+        _accentColor = Color.Parse("#5A6B7B");
     }
 
     /// <summary>从封面采样主色调（跳步采样求平均，饱和度过低的像素跳过）。</summary>
@@ -342,7 +342,7 @@ public sealed class MediaSessionService : IDisposable
             var size = bitmap.PixelSize;
             if (size.Width <= 0 || size.Height <= 0)
             {
-                return Color.Parse("#3D9BEA");
+                return Color.Parse("#5A6B7B");
             }
 
             var stride = size.Width * 4;
@@ -385,7 +385,7 @@ public sealed class MediaSessionService : IDisposable
 
             if (count == 0)
             {
-                return Color.Parse("#3D9BEA");
+                return Color.Parse("#5A6B7B");
             }
 
             var cr = (byte)(sumR / count);
@@ -397,14 +397,14 @@ public sealed class MediaSessionService : IDisposable
             var min = Math.Min(cr, Math.Min(cg, cb));
             if (max - min < 24 || max < 40)
             {
-                return Color.Parse("#3D9BEA");
+                return Color.Parse("#5A6B7B");
             }
 
             return Color.FromArgb(255, cr, cg, cb);
         }
         catch
         {
-            return Color.Parse("#3D9BEA");
+            return Color.Parse("#5A6B7B");
         }
     }
 

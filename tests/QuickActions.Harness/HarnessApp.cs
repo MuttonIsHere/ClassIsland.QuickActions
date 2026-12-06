@@ -840,6 +840,32 @@ internal sealed class HarnessApp : Application
 
             DispatcherTimer.RunOnce(() =>
             {
+                // 莫奈取色对比：暖色封面（先滚回顶部并设色）
+                sidebar.PreviewScrollToTop();
+                sidebar.PreviewAccent(Avalonia.Media.Color.Parse("#FF8A3D"));
+            }, TimeSpan.FromMilliseconds(2350));
+
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.SaveShot(
+                    @"C:\Users\36896\WorkBuddy\2026-12-04-22-18-25\QuickActions\artifacts\sidebar-warm.png");
+                HarnessLog.Write("warm accent render saved");
+            }, TimeSpan.FromMilliseconds(2700));
+
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.PreviewAccent(Avalonia.Media.Color.Parse("#22B8C8"));
+            }, TimeSpan.FromMilliseconds(3050));
+
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.SaveShot(
+                    @"C:\Users\36896\WorkBuddy\2026-12-04-22-18-25\QuickActions\artifacts\sidebar-cool.png");
+                HarnessLog.Write("cool accent render saved");
+            }, TimeSpan.FromMilliseconds(3400));
+
+            DispatcherTimer.RunOnce(() =>
+            {
                 HarnessLog.Write("media card preview ready");
                 ShutdownApp();
             }, TimeSpan.FromMilliseconds(options.ShowWhiteboardMs > 0 ? options.ShowWhiteboardMs : 9000));

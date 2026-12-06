@@ -164,9 +164,9 @@
 
           <!-- 标题 -->
           <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
-            <Border Width="34" Height="36" CornerRadius="11"
+            <Border x:Name="LogoBadge" Width="34" Height="36" CornerRadius="11"
                     Background="#263D9BEA" BorderBrush="#553D9BEA" BorderThickness="1">
-              <Path Data="M12.5,2.5 L5.5,12.5 H10.5 L9,21 L17.5,10 H12.2 Z"
+              <Path x:Name="LogoIcon" Data="M12.5,2.5 L5.5,12.5 H10.5 L9,21 L17.5,10 H12.2 Z"
                     Fill="#7FC4FF" Stretch="Uniform" Width="15" Height="16"
                     HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
@@ -490,7 +490,7 @@
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v1.4.0-beta.3" FontSize="9.5" LetterSpacing="0.4"
+            <TextBlock Grid.Column="2" Text="v1.4.0-beta.4" FontSize="9.5" LetterSpacing="0.4"
                        Foreground="#5F7488" VerticalAlignment="Center" />
           </Grid>
         </Grid>

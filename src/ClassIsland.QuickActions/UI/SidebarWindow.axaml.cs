@@ -79,7 +79,9 @@ public partial class SidebarWindow : Window
     private readonly DispatcherTimer _marqueeTimer;
     private readonly TranslateTransform _titleShift = new();
     private readonly TranslateTransform _artistShift = new();
-    private Color _lastAccent = Color.Parse("#3D9BEA");
+    private Color _lastAccent = Color.Parse("#5A6B7B");
+    private Color? _previewAccent;
+    private bool _themeApplied;
 
     private bool _progressDragging;
     private double _titleOffset;
@@ -201,6 +203,7 @@ public partial class SidebarWindow : Window
         ApplyGeometry(expanded: false);
         ApplyGlass();
         ApplyModuleOrder();
+        ApplyTheme(ResolveThemeColor());
 
         Screens.Changed += OnScreensChanged;
     }
@@ -365,6 +368,7 @@ public partial class SidebarWindow : Window
             _panelShift.X = _expanded ? 0 : CollapsedOffset;
             ApplyGlass();
             ApplyModuleOrder();
+            ApplyTheme(ResolveThemeColor());
             UpdateChrome();
             PluginLog.Info($"热应用配置：edge={_settings.Edge} 宽={_settings.PanelWidth} 高={_settings.PanelHeight}");
         }
@@ -1522,6 +1526,19 @@ public partial class SidebarWindow : Window
         }
     }
 
+    /// <summary>自检/截图用：把分区滚动区滚回顶部。</summary>
+    public void PreviewScrollToTop()
+    {
+        try
+        {
+            GroupScroll.Offset = new Vector(0, 0);
+        }
+        catch
+        {
+            // 忽略
+        }
+    }
+
     /// <summary>自检/截图用：把分区滚动区滚到底，方便拍联动条与系统区。</summary>
     public void PreviewScrollToBottom()
     {
@@ -1741,13 +1758,8 @@ public partial class SidebarWindow : Window
             CoverPlaceholder.IsVisible = true;
         }
 
-        // 氛围光跟随封面主色调
-        var accent = _media.AccentColor;
-        if (accent != _lastAccent)
-        {
-            _lastAccent = accent;
-            AmbientGlow.Background = BuildAmbientBrush(accent);
-        }
+        // 主题色联动（莫奈取色）：封面主色 → 闪电/进度条/播放键/顶部光晕
+        ApplyTheme(ResolveThemeColor());
 
         // 播放/暂停图标
         var playing = _media.IsPlaying;
@@ -1832,6 +1844,108 @@ public partial class SidebarWindow : Window
     {
         ScrollText(MediaTitleText, MediaTitleCanvas, _titleShift, ref _titleOffset);
         ScrollText(MediaArtistText, MediaArtistCanvas, _artistShift, ref _artistOffset);
+    }
+
+    // ══ 莫奈取色：主题色联动 ═══════════════════════════════════════════════
+
+    private Color ResolveThemeColor()
+    {
+        if (_previewAccent is { } preview)
+        {
+            return preview;
+        }
+
+        switch ((_settings.ThemeMode ?? "cover").Trim().ToLowerInvariant())
+        {
+            case "blue":
+                return Color.Parse("#3D9BEA");
+
+            case "custom":
+                return Color.TryParse(_settings.CustomThemeColor, out var custom) ? custom : Color.Parse("#3D9BEA");
+
+            default:
+                // 无播放/无封面时 AccentColor 为深空灰。
+                return _media?.AccentColor ?? Color.Parse("#5A6B7B");
+        }
+    }
+
+    /// <summary>把主题色铺到：把手、闪电徽标、播放键、续播键、进度条、顶部光晕。</summary>
+    private void ApplyTheme(Color primary)
+    {
+        var safe = EnsureContrast(primary);
+        if (_themeApplied && safe == _lastAccent)
+        {
+            return;
+        }
+
+        _lastAccent = safe;
+        _themeApplied = true;
+        var second = SecondaryOf(safe);
+
+        Handle.Background = Gradient(safe, second, horizontal: true);
+
+        LogoBadge.Background = new SolidColorBrush(Alpha(safe, 0x26));
+        LogoBadge.BorderBrush = new SolidColorBrush(Alpha(safe, 0x55));
+        LogoIcon.Fill = new SolidColorBrush(Alpha(safe, 0xF0));
+        MediaPlayButton.Background = new SolidColorBrush(Alpha(safe, 0x2A));
+        SlideResumeButton.Background = new SolidColorBrush(Alpha(safe, 0x2A));
+
+        MediaProgressFill.Background = Gradient(safe, second, horizontal: true);
+
+        AmbientGlow.Background = BuildAmbientBrush(safe);
+    }
+
+    /// <summary>自检/截图用：强制主题色（不依赖真实封面）。</summary>
+    public void PreviewAccent(Color color)
+    {
+        _previewAccent = color;
+        ApplyTheme(color);
+    }
+
+    private static Color Alpha(Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);
+
+    private static double Luminance(Color c) => (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0;
+
+    private static Color Scale(Color c, double factor) => Color.FromRgb(
+        (byte)Math.Clamp(c.R * factor, 0, 255),
+        (byte)Math.Clamp(c.G * factor, 0, 255),
+        (byte)Math.Clamp(c.B * factor, 0, 255));
+
+    /// <summary>对比度护栏：太亮的封面主色压暗、太暗的提亮，避免字看不清。</summary>
+    private static Color EnsureContrast(Color c)
+    {
+        var lum = Luminance(c);
+        if (lum > 0.70)
+        {
+            return Scale(c, 0.66 / lum);
+        }
+
+        if (lum < 0.20)
+        {
+            return Scale(c, 0.34 / lum);
+        }
+
+        return c;
+    }
+
+    /// <summary>辅色：往更亮更冷偏一点，形成流动渐变。</summary>
+    private static Color SecondaryOf(Color c) => Color.FromRgb(
+        (byte)Math.Clamp(c.R * 0.62 + 55, 0, 255),
+        (byte)Math.Clamp(c.G * 0.72 + 78, 0, 255),
+        (byte)Math.Clamp(c.B * 0.82 + 96, 0, 255));
+
+    private static LinearGradientBrush Gradient(Color a, Color b, bool horizontal)
+    {
+        return new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(horizontal ? 1 : 0, horizontal ? 0 : 1, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(a, 0),
+                new GradientStop(b, 1),
+            },
+        };
     }
 
     /// <summary>按封面主色调重建顶部氛围光画刷。</summary>
