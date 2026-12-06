@@ -379,25 +379,27 @@
                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
                               </Border>
                             </Grid>
-                            <TextBlock x:Name="LyricsPrevText" Text="" FontSize="9.2" FontWeight="Light"
-                                       Foreground="#A9BFD3" Opacity="0.6"
-                                       TextWrapping="Wrap" MaxLines="2" />
-                            <TextBlock x:Name="LyricsCurrentText" Text="正在匹配歌词…" FontSize="11.5"
-                                       FontWeight="Normal" Foreground="#F4F9FF"
-                                       TextWrapping="Wrap" MaxLines="4">
-                              <TextBlock.Transitions>
+                            <!-- 歌词主体：换行时整组做「淡入 + 上移」过渡（Apple Music 那种衔接） -->
+                            <StackPanel x:Name="LyricsStack" Spacing="5">
+                              <StackPanel.Transitions>
                                 <Transitions>
-                                  <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut" />
-                                  <ThicknessTransition Property="Margin" Duration="0:0:0.18" Easing="CubicEaseOut" />
+                                  <DoubleTransition Property="Opacity" Duration="0:0:0.24" Easing="CubicEaseOut" />
+                                  <ThicknessTransition Property="Margin" Duration="0:0:0.24" Easing="CubicEaseOut" />
                                 </Transitions>
-                              </TextBlock.Transitions>
-                            </TextBlock>
-                            <TextBlock x:Name="LyricsNextText" Text="" FontSize="9.2" FontWeight="Light"
-                                       Foreground="#A9BFD3" Opacity="0.6"
-                                       TextWrapping="Wrap" MaxLines="2" />
-                            <TextBlock x:Name="LyricsTransText" Text="" IsVisible="False"
-                                       FontSize="9.2" FontWeight="Light" Foreground="#A6C6E4" Opacity="0.78"
-                                       TextWrapping="Wrap" MaxLines="3" Margin="0,1,0,0" />
+                              </StackPanel.Transitions>
+                              <TextBlock x:Name="LyricsPrevText" Text="" FontSize="9.2" FontWeight="Light"
+                                         Foreground="#A9BFD3" Opacity="0.6"
+                                         TextWrapping="Wrap" MaxLines="2" />
+                              <TextBlock x:Name="LyricsCurrentText" Text="正在匹配歌词…" FontSize="11.5"
+                                         FontWeight="Normal" Foreground="#F4F9FF"
+                                         TextWrapping="Wrap" MaxLines="4" />
+                              <TextBlock x:Name="LyricsNextText" Text="" FontSize="9.2" FontWeight="Light"
+                                         Foreground="#A9BFD3" Opacity="0.6"
+                                         TextWrapping="Wrap" MaxLines="2" />
+                              <TextBlock x:Name="LyricsTransText" Text="" IsVisible="False"
+                                         FontSize="9.2" FontWeight="Light" Foreground="#A6C6E4" Opacity="0.78"
+                                         TextWrapping="Wrap" MaxLines="3" Margin="0,1,0,0" />
+                            </StackPanel>
                           </StackPanel>
                         </Border>
                       </StackPanel>
@@ -575,7 +577,7 @@
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v2.0.0-beta.3" FontSize="9" LetterSpacing="0.5"
+            <TextBlock Grid.Column="2" Text="v2.0.0-beta.4" FontSize="9" LetterSpacing="0.5"
                        Foreground="#41586C" Opacity="0.85" VerticalAlignment="Center" />
           </Grid>
         </Grid>

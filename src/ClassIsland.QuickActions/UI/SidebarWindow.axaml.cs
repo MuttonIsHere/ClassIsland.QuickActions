@@ -1070,6 +1070,30 @@ public partial class SidebarWindow : Window
         _ => "avares://ClassIsland.QuickActions/Assets/Fonts#HarmonyOS Sans SC, Microsoft YaHei UI",
     };
 
+    /// <summary>
+    /// 歌词换行动画：整组歌词先淡到 45% 并下沉 10px，下一帧再回到目标值，
+    /// 由 XAML 里的 Opacity / Margin 过渡（240ms CubicEaseOut）完成滑动淡入。
+    /// 同一帧连续改两次值不会触发过渡，所以必须用 Post 推到下一帧。
+    /// </summary>
+    private void PlayLyricsTransition()
+    {
+        try
+        {
+            LyricsStack.Opacity = 0.45;
+            LyricsStack.Margin = new Thickness(0, 10, 0, 0);
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                LyricsStack.Opacity = 1;
+                LyricsStack.Margin = new Thickness(0);
+            });
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn("歌词过渡动画失败（忽略）：" + ex.Message);
+        }
+    }
+
     /// <summary>歌词区折叠 / 展开。</summary>
     private void OnLyricsCollapsePressed(object? sender, PointerPressedEventArgs e)
     {
@@ -1253,16 +1277,10 @@ public partial class SidebarWindow : Window
 
             LyricsPanel.IsVisible = true;
 
-            // 行切换：淡入 + 轻微上移，避免硬切（衔接观感）
+            // 行切换：整组歌词「淡入 + 上移」过渡，避免硬切（Apple Music 的衔接感）
             if (currentChanged && !string.IsNullOrWhiteSpace(_lyrics.Current))
             {
-                LyricsCurrentText.Opacity = 0.15;
-                LyricsCurrentText.Margin = new Thickness(0, 5, 0, 0);
-                DispatcherTimer.RunOnce(() =>
-                {
-                    LyricsCurrentText.Opacity = 1;
-                    LyricsCurrentText.Margin = new Thickness(0);
-                }, TimeSpan.FromMilliseconds(45));
+                PlayLyricsTransition();
             }
 
             return;
@@ -1869,6 +1887,13 @@ public partial class SidebarWindow : Window
         LyricsTransText.Text = translation;
         LyricsTransText.IsVisible = !string.IsNullOrWhiteSpace(translation);
         LyricsPanel.IsVisible = true;
+
+        // 预览同样走真实过渡，方便自检时连拍验证衔接效果
+        if (current != _lastLyricCurrent)
+        {
+            _lastLyricCurrent = current;
+            PlayLyricsTransition();
+        }
     }
 
     /// <summary>自检/截图用：填入 AI 每日寄语。</summary>

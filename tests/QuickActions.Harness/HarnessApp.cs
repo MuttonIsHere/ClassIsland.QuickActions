@@ -886,6 +886,32 @@ internal sealed class HarnessApp : Application
                 HarnessLog.Write("no-lyrics render saved");
             }, TimeSpan.FromMilliseconds(4250));
 
+            // ── 歌词换行动画胶片：换行后连拍三帧，验证「淡入 + 上移」衔接 ──
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.PreviewLyrics("第一句", "I'm happy in the morning, but I'm really sad at night",
+                    "第三句", speaker: "", translation: "", ktvRatio: 1.0);
+            }, TimeSpan.FromMilliseconds(4600));
+
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.SaveShot(
+                    @"C://Users//36896//WorkBuddy//2026-12-04-22-18-25//QuickActions//artifacts//lyrics-anim-1.png");
+            }, TimeSpan.FromMilliseconds(4680));
+
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.SaveShot(
+                    @"C://Users//36896//WorkBuddy//2026-12-04-22-18-25//QuickActions//artifacts//lyrics-anim-2.png");
+            }, TimeSpan.FromMilliseconds(4760));
+
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.SaveShot(
+                    @"C://Users//36896//WorkBuddy//2026-12-04-22-18-25//QuickActions//artifacts//lyrics-anim-3.png");
+                HarnessLog.Write("lyrics animation frames saved");
+            }, TimeSpan.FromMilliseconds(4900));
+
             DispatcherTimer.RunOnce(() =>
             {
                 HarnessLog.Write("media card preview ready");
