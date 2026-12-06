@@ -63,6 +63,15 @@ public sealed class QuickActionsSettings
     public bool EnableSystemControl { get; set; } = true;
 
     /// <summary>
+    /// 液态玻璃质感（半透明磨砂 + 1px 内高光 + 药丸按钮）。
+    /// 关闭后退回纯色面板 —— 老机器 / 核显 / 远程桌面下更轻。
+    /// </summary>
+    public bool EnableGlassEffect { get; set; } = true;
+
+    /// <summary>模块排序（逗号分隔的四个代号：media,teaching,ink,system）。</summary>
+    public string ModuleOrder { get; set; } = "media,teaching,ink,system";
+
+    /// <summary>
     /// 实验性：是否显示「一键静音」按钮。<b>默认关闭</b> ——
     /// 部分声卡驱动在「解除静音」时会把主音量拨到 100%，容易把老师耳朵震聋。
     /// 默认砍掉这个按钮，想要的老师在设置里手动开。

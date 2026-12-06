@@ -20,6 +20,7 @@
 //   看到坐标落在窗口外就收回，并把消息原样放行（不影响被点的那个程序）。
 
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Diagnostics;
@@ -71,6 +72,8 @@ public partial class SidebarWindow : Window
     private readonly TimerService? _timer;
     private readonly ScreenshotService? _screenshot;
     private readonly LessonHookService? _lessonHook;
+    private readonly EcosystemService? _ecosystem;
+    private readonly LyricsService? _lyrics;
     private readonly DispatcherTimer? _systemStateTimer;
     private readonly DispatcherTimer? _mediaTimelineTimer;
     private readonly DispatcherTimer _marqueeTimer;
@@ -110,7 +113,9 @@ public partial class SidebarWindow : Window
         SpotlightService? spotlight = null,
         TimerService? timer = null,
         ScreenshotService? screenshot = null,
-        LessonHookService? lessonHook = null)
+        LessonHookService? lessonHook = null,
+        EcosystemService? ecosystem = null,
+        LyricsService? lyrics = null)
     {
         _settings = settings;
         _persist = persist;
@@ -122,6 +127,8 @@ public partial class SidebarWindow : Window
         _timer = timer;
         _screenshot = screenshot;
         _lessonHook = lessonHook;
+        _ecosystem = ecosystem;
+        _lyrics = lyrics;
         _settings.Normalize();
 
         if (_slides is not null)
@@ -146,6 +153,11 @@ public partial class SidebarWindow : Window
         {
             // ClassIsland 上课事件（可能来自主计时器线程），编组到 UI 线程再弹续播提示。
             _lessonHook.ClassStarted += () => Dispatcher.UIThread.Post(OnClassStarted);
+        }
+
+        if (_lyrics is not null)
+        {
+            _lyrics.Changed += () => Dispatcher.UIThread.Post(UpdateLyricsPanel);
         }
 
         InitializeComponent();
@@ -187,6 +199,8 @@ public partial class SidebarWindow : Window
 
         ApplyEdge();
         ApplyGeometry(expanded: false);
+        ApplyGlass();
+        ApplyModuleOrder();
 
         Screens.Changed += OnScreensChanged;
     }
@@ -295,6 +309,10 @@ public partial class SidebarWindow : Window
         // 每次展开主动拉一次 SMTC 会话（事件可能早已过期，主动请求最可靠）。
         _ = _media?.RefreshAsync();
 
+        // 联动数据：展开时刷新（读兄弟插件 JSON，读不到自动隐藏）。
+        _ecosystem?.Refresh();
+        UpdateEcosystemUi();
+
         _mediaTimelineTimer?.Start();
         _marqueeTimer.Start();
 
@@ -345,6 +363,8 @@ public partial class SidebarWindow : Window
             ApplyEdge();
             ApplyGeometry(_expanded);
             _panelShift.X = _expanded ? 0 : CollapsedOffset;
+            ApplyGlass();
+            ApplyModuleOrder();
             UpdateChrome();
             PluginLog.Info($"热应用配置：edge={_settings.Edge} 宽={_settings.PanelWidth} 高={_settings.PanelHeight}");
         }
@@ -982,9 +1002,163 @@ public partial class SidebarWindow : Window
 
         // 没有任何内容的空分区整块隐藏，避免占地方。
         GroupMediaCard.IsVisible = MediaActions.Count > 0 || MediaCard.IsVisible;
-        GroupTeachingCard.IsVisible = TeachingActions.Count > 0 || SlideCard.IsVisible || LessonPromptCard.IsVisible;
+        GroupTeachingCard.IsVisible = TeachingActions.Count > 0 || SlideCard.IsVisible
+                                     || LessonPromptCard.IsVisible || PatchNoticeCard.IsVisible;
         GroupInkCard.IsVisible = InkActions.Count > 0;
         GroupSystemCard.IsVisible = SystemActions.Count > 0;
+    }
+
+    // ══ 液态玻璃质感 ═══════════════════════════════════════════════════════
+
+    /// <summary>
+    /// 玻璃开：半透明深蓝 + 1px 上亮下暗渐变高光（视觉上的「液态玻璃」）。
+    /// 玻璃关：退回不透明纯色，老机器/核显/远程桌面更轻。
+    /// </summary>
+    private void ApplyGlass()
+    {
+        if (_settings.EnableGlassEffect)
+        {
+            PanelBackdrop.Background = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(Color.FromArgb(0xCC, 0x18, 0x26, 0x36), 0),
+                    new GradientStop(Color.FromArgb(0xB8, 0x14, 0x20, 0x2E), 0.5),
+                    new GradientStop(Color.FromArgb(0xD8, 0x0F, 0x19, 0x24), 1),
+                },
+            };
+
+            PanelEdge.BorderBrush = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(Color.FromArgb(0x77, 0xFF, 0xFF, 0xFF), 0),
+                    new GradientStop(Color.FromArgb(0x11, 0xFF, 0xFF, 0xFF), 0.45),
+                    new GradientStop(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF), 1),
+                },
+            };
+        }
+        else
+        {
+            PanelBackdrop.Background = new SolidColorBrush(Color.Parse("#F2121D2A"));
+            PanelEdge.BorderBrush = new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+        }
+    }
+
+    // ══ 模块排序 ═══════════════════════════════════════════════════════════
+
+    private void ApplyModuleOrder()
+    {
+        try
+        {
+            var map = new Dictionary<string, Control>
+            {
+                ["media"] = GroupMediaCard,
+                ["teaching"] = GroupTeachingCard,
+                ["ink"] = GroupInkCard,
+                ["system"] = GroupSystemCard,
+            };
+
+            var ordered = ParseModuleOrder(_settings.ModuleOrder)
+                .Select(k => map[k])
+                .ToList();
+
+            GroupStack.Children.Clear();
+            foreach (var control in ordered)
+            {
+                GroupStack.Children.Add(control);
+            }
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("应用模块排序失败（保持原顺序）", ex);
+        }
+    }
+
+    /// <summary>解析排序串，去重并补齐缺失项。</summary>
+    private static List<string> ParseModuleOrder(string raw)
+    {
+        var all = new[] { "media", "teaching", "ink", "system" };
+        var result = new List<string>();
+
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            foreach (var part in raw.Split(',', ';', ' ', '|'))
+            {
+                var key = part.Trim().ToLowerInvariant();
+                if (all.Contains(key) && !result.Contains(key))
+                {
+                    result.Add(key);
+                }
+            }
+        }
+
+        foreach (var key in all)
+        {
+            if (!result.Contains(key))
+            {
+                result.Add(key);
+            }
+        }
+
+        return result;
+    }
+
+    // ══ 歌词 / 全生态联动 ═══════════════════════════════════════════════════
+
+    private void UpdateLyricsPanel()
+    {
+        if (_lyrics is null)
+        {
+            LyricsPanel.IsVisible = false;
+            return;
+        }
+
+        LyricsPrevText.Text = _lyrics.Previous;
+        LyricsCurrentText.Text = string.IsNullOrWhiteSpace(_lyrics.Current) ? _lyrics.Status : _lyrics.Current;
+        LyricsNextText.Text = _lyrics.Next;
+
+        LyricsPanel.IsVisible = _lyrics.HasLyrics || !string.IsNullOrWhiteSpace(_lyrics.Status);
+    }
+
+    private void UpdateEcosystemUi()
+    {
+        if (_ecosystem is null)
+        {
+            BirthdayBar.IsVisible = false;
+            PatchNoticeCard.IsVisible = false;
+            return;
+        }
+
+        var birthday = _ecosystem.NextBirthday;
+        if (birthday is not null)
+        {
+            BirthdayText.Text = birthday.DaysLeft == 0
+                ? $"🎂 今天是 {birthday.Name} 的生日！"
+                : $"🎂 距 {birthday.Name} 生日还有 {birthday.DaysLeft} 天";
+            BirthdayBar.IsVisible = true;
+        }
+        else
+        {
+            BirthdayBar.IsVisible = false;
+        }
+
+        var patch = _ecosystem.LatestPatch;
+        if (patch is not null)
+        {
+            PatchNoticeText.Text = $"今日调课：第 {patch.Lesson} 节 {patch.From} → {patch.To}";
+            PatchNoticeCard.IsVisible = true;
+        }
+        else
+        {
+            PatchNoticeCard.IsVisible = false;
+        }
+
+        ApplyGroupVisibility();
     }
 
     // ══ 上课联动：自动续播提示 ═════════════════════════════════════════════
@@ -1329,20 +1503,61 @@ public partial class SidebarWindow : Window
         try
         {
             var scale = RenderScaling > 0 ? RenderScaling : 1.0;
+            var bounds = PanelRoot.Bounds;
             var pixelSize = new PixelSize(
-                Math.Max(1, (int)Math.Round(ClientSize.Width * scale)),
-                Math.Max(1, (int)Math.Round(ClientSize.Height * scale)));
+                Math.Max(1, (int)Math.Round(bounds.Width * scale)),
+                Math.Max(1, (int)Math.Round(bounds.Height * scale)));
 
             using var rtb = new Avalonia.Media.Imaging.RenderTargetBitmap(
                 pixelSize, new Avalonia.Vector(96 * scale, 96 * scale));
-            rtb.Render(this);
+            rtb.Render(PanelRoot);
             rtb.Save(path);
-            PluginLog.Info($"侧边栏自渲染截图已保存：{path}");
+            PluginLog.Info($"侧边栏自渲染截图已保存：{path}（{pixelSize.Width}x{pixelSize.Height}）");
         }
         catch (Exception ex)
         {
             PluginLog.Error("侧边栏自渲染截图失败", ex);
         }
+    }
+
+    /// <summary>自检/截图用：把分区滚动区滚到底，方便拍联动条与系统区。</summary>
+    public void PreviewScrollToBottom()
+    {
+        try
+        {
+            GroupScroll.Offset = new Vector(0, Math.Max(0, GroupScroll.Extent.Height));
+        }
+        catch
+        {
+            // 布局未完成时忽略。
+        }
+    }
+
+    /// <summary>自检/截图用：直接填入三行歌词。</summary>
+    public void PreviewLyrics(string previous, string current, string next)
+    {
+        LyricsPrevText.Text = previous;
+        LyricsCurrentText.Text = current;
+        LyricsNextText.Text = next;
+        LyricsPanel.IsVisible = true;
+    }
+
+    /// <summary>自检/截图用：填入生日与调课联动文案。</summary>
+    public void PreviewEcosystem(string? birthday, string? patch)
+    {
+        if (!string.IsNullOrWhiteSpace(birthday))
+        {
+            BirthdayText.Text = birthday;
+            BirthdayBar.IsVisible = true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(patch))
+        {
+            PatchNoticeText.Text = patch;
+            PatchNoticeCard.IsVisible = true;
+        }
+
+        ApplyGroupVisibility();
     }
 
     /// <summary>自检/截图用：设定进度条比例与时间文本。</summary>
@@ -1503,6 +1718,12 @@ public partial class SidebarWindow : Window
             ? (string.IsNullOrWhiteSpace(_media.Artist) ? _media.StatusText : _media.Artist)
             : "点下方按钮启动音乐软件";
 
+        // 换歌就拉一次歌词（服务内部按「歌名|歌手」去重，不会重复请求）。
+        if (hasSession && hasTitle)
+        {
+            _ = _lyrics?.EnsureAsync(_media.Title, _media.Artist);
+        }
+
         // 封面：有就显示，没有用占位图
         var cover = _media.Thumbnail;
         if (cover is not null)
@@ -1558,6 +1779,7 @@ public partial class SidebarWindow : Window
         }
 
         _media.RefreshTimeline();
+        _lyrics?.Update(_media.Position);
         if (_progressDragging)
         {
             return;

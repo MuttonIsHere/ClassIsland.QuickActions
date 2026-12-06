@@ -47,7 +47,9 @@ public sealed class QuickActionsPlugin : PluginBase
             var timer = new TimerService();
             var screenshot = new ScreenshotService(settings);
             var lessonHook = new LessonHookService();
-            var sidebar = new SidebarService(settings, store, system, whiteboard, media, slides, spotlight, timer, screenshot, lessonHook);
+            var ecosystem = new EcosystemService(PluginConfigFolder);
+            var lyrics = new LyricsService();
+            var sidebar = new SidebarService(settings, store, system, whiteboard, media, slides, spotlight, timer, screenshot, lessonHook, ecosystem, lyrics);
 
             services.AddSingleton(store);
             services.AddSingleton(settings);
@@ -59,6 +61,8 @@ public sealed class QuickActionsPlugin : PluginBase
             services.AddSingleton(timer);
             services.AddSingleton(screenshot);
             services.AddSingleton(lessonHook);
+            services.AddSingleton(ecosystem);
+            services.AddSingleton(lyrics);
             services.AddSingleton(sidebar);
 
             // 设置页单独兜底：注册失败不能影响侧边栏本身。

@@ -135,7 +135,8 @@
             ClipToBounds="True"
             BoxShadow="2 8 30 0 #59000000">
       <Grid>
-        <Border CornerRadius="16">
+        <!-- 面板底：代码按「玻璃质感」开关在「半透明磨砂」与「纯色」之间切换 -->
+        <Border x:Name="PanelBackdrop" CornerRadius="16">
           <Border.Background>
             <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
               <GradientStop Color="#FF121D2A" Offset="0" />
@@ -155,7 +156,8 @@
           </Border.Background>
         </Border>
 
-        <Border CornerRadius="16" BorderThickness="1" BorderBrush="#22FFFFFF" IsHitTestVisible="False" />
+        <!-- 1px 内高光：玻璃开时换成上亮下暗的渐变描边 -->
+        <Border x:Name="PanelEdge" CornerRadius="16" BorderThickness="1" BorderBrush="#22FFFFFF" IsHitTestVisible="False" />
 
         <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="12,14,12,10">
 
@@ -186,8 +188,8 @@
           <Border Grid.Row="1" Height="1" Background="#1AFFFFFF" Margin="0,10,0,8" />
 
           <!-- 四个折叠分区（滚动） -->
-          <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="8">
+          <ScrollViewer x:Name="GroupScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="GroupStack" Spacing="8">
 
               <!-- 🎵 媒体与控制 -->
               <Border x:Name="GroupMediaCard" Classes="group">
@@ -304,6 +306,21 @@
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                           </Border>
                         </Grid>
+
+                        <!-- 歌词：上句 / 当前句 / 下句（QQ 音乐 LRC 时间轴） -->
+                        <Border x:Name="LyricsPanel" IsVisible="False"
+                                Background="#0FFFFFFF" BorderBrush="#14FFFFFF" BorderThickness="1"
+                                CornerRadius="9" Padding="8,6">
+                          <StackPanel Spacing="2">
+                            <TextBlock x:Name="LyricsPrevText" Text="" FontSize="9.5" Foreground="#6E869C"
+                                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+                            <TextBlock x:Name="LyricsCurrentText" Text="正在匹配歌词…" FontSize="11.5"
+                                       FontWeight="SemiBold" Foreground="#EAF3FF" TextWrapping="Wrap"
+                                       MaxLines="2" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="LyricsNextText" Text="" FontSize="9.5" Foreground="#6E869C"
+                                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+                          </StackPanel>
+                        </Border>
                       </StackPanel>
                     </Border>
 
@@ -331,6 +348,17 @@
                                Foreground="#6E869C" VerticalAlignment="Center" />
                   </Grid>
                   <StackPanel x:Name="GroupTeachingBody" Spacing="7" Margin="0,8,0,0">
+
+                    <!-- 联动：今日调课提示（QqClassSync 有改动才显示） -->
+                    <Border x:Name="PatchNoticeCard" IsVisible="False"
+                            Background="#1FF06A6A" BorderBrush="#55F06A6A" BorderThickness="1"
+                            CornerRadius="11" Padding="9,7">
+                      <StackPanel Orientation="Horizontal" Spacing="7">
+                        <Ellipse Width="6" Height="6" Fill="#FF7B7B" VerticalAlignment="Center" />
+                        <TextBlock x:Name="PatchNoticeText" Text="" FontSize="11" Foreground="#FFC8C8"
+                                   TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Border>
 
                     <!-- 上课联动：自动续播提示卡片 -->
                     <Border x:Name="LessonPromptCard" IsVisible="False"
@@ -441,16 +469,21 @@
             </StackPanel>
           </ScrollViewer>
 
-          <TextBlock Grid.Row="3" x:Name="StatusText"
-                     Text="就绪"
-                     FontSize="10" Foreground="#76909F" TextWrapping="Wrap" Margin="2,6,0,0" />
+          <StackPanel Grid.Row="3" Spacing="2" Margin="2,6,0,0">
+            <!-- 联动：距离下个同学生日 -->
+            <Border x:Name="BirthdayBar" IsVisible="False" Background="#1FFFD66B"
+                    BorderBrush="#55FFD66B" BorderThickness="1" CornerRadius="8" Padding="8,4">
+              <TextBlock x:Name="BirthdayText" Text="" FontSize="10.5" Foreground="#FFE9C2" />
+            </Border>
+            <TextBlock x:Name="StatusText" Text="就绪" FontSize="10" Foreground="#76909F" TextWrapping="Wrap" />
+          </StackPanel>
 
           <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto" Margin="2,8,2,0">
             <Border Classes="chip" x:Name="DockChip" Cursor="Hand" PointerPressed="OnDockChipPressed"
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v1.2.2" FontSize="10" Foreground="#5F7488"
+            <TextBlock Grid.Column="2" Text="v1.4.0" FontSize="10" Foreground="#5F7488"
                        VerticalAlignment="Center" />
           </Grid>
         </Grid>

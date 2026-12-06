@@ -37,6 +37,12 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
 
     private CheckBox? _moduleSystemCheck;
     private CheckBox? _moduleMuteCheck;
+    private CheckBox? _glassCheck;
+    private ListBox? _moduleOrderList;
+
+    private static readonly string[] ModuleOrderKeys = { "media", "teaching", "ink", "system" };
+    private static readonly string[] ModuleOrderNames = { "🎵 媒体与控制", "📊 课件与教学", "✏️ 课堂批注", "⚙️ 系统综合" };
+    private readonly List<string> _moduleOrder = new() { "media", "teaching", "ink", "system" };
     private CheckBox? _moduleWhiteboardCheck;
     private CheckBox? _moduleMediaCheck;
     private CheckBox? _moduleSlideCheck;
@@ -160,6 +166,45 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
             Margin = new Thickness(22, 0, 0, 2),
         };
         root.Children.Add(_moduleMuteCheck);
+
+        // ── 外观：液态玻璃 ──
+        root.Children.Add(Label("外观"));
+        _glassCheck = new CheckBox
+        {
+            Content = "启用液态玻璃质感（半透明 + 1px 内高光；老机器/远程桌面可关闭）",
+            IsChecked = true,
+            Margin = new Thickness(0, 2, 0, 8),
+        };
+        root.Children.Add(_glassCheck);
+
+        // ── 模块排序 ──
+        root.Children.Add(Label("模块排序"));
+        root.Children.Add(new TextBlock
+        {
+            Text = "选中一行后用「上移 / 下移」调整侧边栏里的先后顺序，保存后生效。",
+            FontSize = 11.5,
+            Foreground = Brushes.Gray,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 2, 0, 4),
+        });
+
+        _moduleOrderList = new ListBox { Height = 150, Margin = new Thickness(0, 2, 0, 4) };
+        root.Children.Add(_moduleOrderList);
+
+        var orderButtons = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            Spacing = 8,
+        };
+        var upButton = new Button { Content = "上移" };
+        upButton.Click += (_, _) => MoveModuleOrder(-1);
+        var downButton = new Button { Content = "下移" };
+        downButton.Click += (_, _) => MoveModuleOrder(1);
+        orderButtons.Children.Add(upButton);
+        orderButtons.Children.Add(downButton);
+        root.Children.Add(orderButtons);
+
+        LoadModuleOrder();
 
         _moduleWhiteboardCheck = new CheckBox
         {
@@ -395,10 +440,76 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         }
     }
 
+    private void LoadModuleOrder()
+    {
+        _moduleOrder.Clear();
+        foreach (var part in (_settings.ModuleOrder ?? string.Empty).Split(',', ';', ' ', '|'))
+        {
+            var key = part.Trim().ToLowerInvariant();
+            if (ModuleOrderKeys.Contains(key) && !_moduleOrder.Contains(key))
+            {
+                _moduleOrder.Add(key);
+            }
+        }
+
+        foreach (var key in ModuleOrderKeys)
+        {
+            if (!_moduleOrder.Contains(key))
+            {
+                _moduleOrder.Add(key);
+            }
+        }
+
+        RefreshModuleOrder();
+    }
+
+    private void RefreshModuleOrder()
+    {
+        if (_moduleOrderList is null)
+        {
+            return;
+        }
+
+        var selected = _moduleOrderList.SelectedIndex;
+        _moduleOrderList.ItemsSource = _moduleOrder
+            .Select(k =>
+            {
+                var i = Array.IndexOf(ModuleOrderKeys, k);
+                return i >= 0 ? ModuleOrderNames[i] : k;
+            })
+            .ToList();
+
+        if (selected >= 0 && selected < _moduleOrder.Count)
+        {
+            _moduleOrderList.SelectedIndex = selected;
+        }
+    }
+
+    private void MoveModuleOrder(int delta)
+    {
+        if (_moduleOrderList is null)
+        {
+            return;
+        }
+
+        var i = _moduleOrderList.SelectedIndex;
+        var j = i + delta;
+        if (i < 0 || j < 0 || j >= _moduleOrder.Count)
+        {
+            return;
+        }
+
+        (_moduleOrder[i], _moduleOrder[j]) = (_moduleOrder[j], _moduleOrder[i]);
+        RefreshModuleOrder();
+        _moduleOrderList.SelectedIndex = j;
+    }
+
     private void ReadControlsInto(QuickActionsSettings settings)
     {
         settings.EnableSystemControl = _moduleSystemCheck?.IsChecked ?? settings.EnableSystemControl;
         settings.EnableMuteButton = _moduleMuteCheck?.IsChecked ?? settings.EnableMuteButton;
+        settings.EnableGlassEffect = _glassCheck?.IsChecked ?? settings.EnableGlassEffect;
+        settings.ModuleOrder = string.Join(",", _moduleOrder);
         settings.EnableWhiteboard = _moduleWhiteboardCheck?.IsChecked ?? settings.EnableWhiteboard;
         settings.EnableMedia = _moduleMediaCheck?.IsChecked ?? settings.EnableMedia;
         settings.EnableSlideResume = _moduleSlideCheck?.IsChecked ?? settings.EnableSlideResume;
@@ -433,6 +544,8 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     {
         if (_moduleSystemCheck is not null) _moduleSystemCheck.IsChecked = _settings.EnableSystemControl;
         if (_moduleMuteCheck is not null) _moduleMuteCheck.IsChecked = _settings.EnableMuteButton;
+        if (_glassCheck is not null) _glassCheck.IsChecked = _settings.EnableGlassEffect;
+        LoadModuleOrder();
         if (_moduleWhiteboardCheck is not null) _moduleWhiteboardCheck.IsChecked = _settings.EnableWhiteboard;
         if (_moduleMediaCheck is not null) _moduleMediaCheck.IsChecked = _settings.EnableMedia;
         if (_moduleSlideCheck is not null) _moduleSlideCheck.IsChecked = _settings.EnableSlideResume;

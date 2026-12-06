@@ -817,6 +817,8 @@ internal sealed class HarnessApp : Application
                 }
 
                 sidebar.PreviewProgress(0.42, "1:53", "4:29");
+                sidebar.PreviewLyrics("故事的小黄花", "从出生那年就飘着", "童年的荡秋千");
+                sidebar.PreviewEcosystem("🎂 距 李小明 生日还有 12 天", "今日调课：第 3 节 语文 → 数学");
             }, TimeSpan.FromMilliseconds(1100));
 
             DispatcherTimer.RunOnce(() =>
@@ -826,6 +828,15 @@ internal sealed class HarnessApp : Application
                 sidebar.SaveShot(shot);
                 HarnessLog.Write("media card render saved: " + shot);
             }, TimeSpan.FromMilliseconds(1600));
+
+            DispatcherTimer.RunOnce(() =>
+            {
+                // 滚到底部，单独拍「调课条 + 生日条 + 系统区」
+                sidebar.PreviewScrollToBottom();
+                sidebar.SaveShot(
+                    @"C:\Users\36896\WorkBuddy\2026-12-04-22-18-25\QuickActions\artifacts\sidebar-bottom-render.png");
+                HarnessLog.Write("bottom render saved");
+            }, TimeSpan.FromMilliseconds(2000));
 
             DispatcherTimer.RunOnce(() =>
             {
