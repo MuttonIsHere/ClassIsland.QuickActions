@@ -37,9 +37,9 @@
                   HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
           <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="1">
-            <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="Medium" Foreground="#F0F6FC" />
-            <TextBlock Text="{Binding Subtitle}" FontSize="10.5" FontWeight="Light" Foreground="#8AA1B8"
-                       Opacity="0.75" TextTrimming="CharacterEllipsis" MaxLines="1" />
+            <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="Normal" Foreground="#E9F2FB" />
+            <TextBlock Text="{Binding Subtitle}" FontSize="10" FontWeight="Light" Foreground="#8AA1B8"
+                       Opacity="0.62" TextTrimming="CharacterEllipsis" MaxLines="1" />
           </StackPanel>
         </Grid>
       </Border>
@@ -140,9 +140,9 @@
         <Border x:Name="PanelBackdrop" CornerRadius="16">
           <Border.Background>
             <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-              <GradientStop Color="#FF121D2A" Offset="0" />
-              <GradientStop Color="#FF162634" Offset="0.48" />
-              <GradientStop Color="#FF0F1A26" Offset="1" />
+              <GradientStop Color="#FF1A2938" Offset="0" />
+              <GradientStop Color="#FF203142" Offset="0.48" />
+              <GradientStop Color="#FF15212E" Offset="1" />
             </LinearGradientBrush>
           </Border.Background>
         </Border>
@@ -157,13 +157,26 @@
           </Border.Background>
         </Border>
 
+        <!-- 标题区遮罩：玻璃半透明会把宿主（ClassIsland）上的版本号等文字透出来，
+             这一层把顶部 92px 压成近乎不透明，保证标题区绝对干净。 -->
+        <Border x:Name="HeaderScrim" VerticalAlignment="Top" Height="92"
+                CornerRadius="16,16,0,0" IsHitTestVisible="False">
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+              <GradientStop Color="#FA0B141F" Offset="0" />
+              <GradientStop Color="#F50D1724" Offset="0.55" />
+              <GradientStop Color="#000D1724" Offset="1" />
+            </LinearGradientBrush>
+          </Border.Background>
+        </Border>
+
         <!-- 1px 内高光：玻璃开时换成上亮下暗的渐变描边 -->
         <Border x:Name="PanelEdge" CornerRadius="16" BorderThickness="1" BorderBrush="#22FFFFFF" IsHitTestVisible="False" />
 
-        <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="12,14,12,10">
+        <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="12,0,12,10">
 
-          <!-- 标题 -->
-          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
+          <!-- 标题（顶部留 20px 呼吸位，绝不让任何东西压上来） -->
+          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0,20,0,12">
             <Border x:Name="LogoBadge" Width="34" Height="36" CornerRadius="11"
                     Background="#263D9BEA" BorderBrush="#553D9BEA" BorderThickness="1">
               <Path x:Name="LogoIcon" Data="M12.5,2.5 L5.5,12.5 H10.5 L9,21 L17.5,10 H12.2 Z"
@@ -171,8 +184,9 @@
                     HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="2">
-              <TextBlock Text="控制中心" FontSize="15.5" FontWeight="SemiBold" Foreground="#F3F8FE" />
-              <TextBlock Text="QUICK ACTIONS" FontSize="8" LetterSpacing="2.6" Foreground="#7E96AE" />
+              <TextBlock Text="控制中心" FontSize="15" FontWeight="SemiBold" Foreground="#F5FAFF" />
+              <TextBlock Text="QUICK ACTIONS" FontSize="8" LetterSpacing="2.8"
+                         Foreground="#7E96AE" Opacity="0.85" />
             </StackPanel>
             <Border Grid.Column="2" x:Name="CollapseChip" Width="26" Height="26" CornerRadius="8"
                     Background="#14FFFFFF" VerticalAlignment="Top" Cursor="Hand"
@@ -186,10 +200,12 @@
             </Border>
           </Grid>
 
-          <Border Grid.Row="1" Height="1" Background="#1AFFFFFF" Margin="0,10,0,8" />
+          <Border Grid.Row="1" Height="1" Background="#1AFFFFFF" Margin="0,0,0,10" />
 
-          <!-- 四个折叠分区（滚动） -->
-          <ScrollViewer x:Name="GroupScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <!-- 四个折叠分区（滚动；滚动条整条隐藏，避免撕裂玻璃质感） -->
+          <ScrollViewer x:Name="GroupScroll" Grid.Row="2"
+                        VerticalScrollBarVisibility="Hidden"
+                        HorizontalScrollBarVisibility="Hidden">
             <StackPanel x:Name="GroupStack" Spacing="8">
 
               <!-- 🎵 媒体与控制 -->
@@ -198,8 +214,8 @@
                   <Grid x:Name="GroupMediaHeader" ColumnDefinitions="Auto,*,Auto" Cursor="Hand"
                         PointerPressed="OnGroupMediaToggle">
                     <TextBlock Text="🎵" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="媒体与控制" FontSize="12" FontWeight="Medium"
-                               Foreground="#DCE9F7" Margin="7,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="媒体与控制" FontSize="11.5" FontWeight="Medium"
+                               Foreground="#D8E6F4" Opacity="0.92" Margin="7,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="2" x:Name="GroupMediaChevron" Text="▾" FontSize="11"
                                Foreground="#6E869C" VerticalAlignment="Center" />
                   </Grid>
@@ -314,17 +330,17 @@
 
                         <!-- 歌词：上句 / 当前句 / 下句（QQ 音乐 LRC 时间轴） -->
                         <Border x:Name="LyricsPanel" IsVisible="False"
-                                Background="#0FFFFFFF" BorderBrush="#14FFFFFF" BorderThickness="1"
-                                CornerRadius="9" Padding="8,6">
-                          <StackPanel Spacing="4">
-                            <TextBlock x:Name="LyricsPrevText" Text="" FontSize="9" FontWeight="Light"
-                                       Foreground="#8FA6BC" Opacity="0.5"
+                                Background="#0CFFFFFF" BorderBrush="#12FFFFFF" BorderThickness="1"
+                                CornerRadius="10" Padding="9,7">
+                          <StackPanel Spacing="5">
+                            <TextBlock x:Name="LyricsPrevText" Text="" FontSize="8.8" FontWeight="Light"
+                                       Foreground="#93AABF" Opacity="0.42"
                                        TextTrimming="CharacterEllipsis" MaxLines="1" />
                             <TextBlock x:Name="LyricsCurrentText" Text="正在匹配歌词…" FontSize="10.5"
-                                       FontWeight="Medium" Foreground="#F2F8FF" TextWrapping="Wrap"
+                                       FontWeight="Normal" Foreground="#F4F9FF" TextWrapping="Wrap"
                                        MaxLines="2" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="LyricsNextText" Text="" FontSize="9" FontWeight="Light"
-                                       Foreground="#8FA6BC" Opacity="0.5"
+                            <TextBlock x:Name="LyricsNextText" Text="" FontSize="8.8" FontWeight="Light"
+                                       Foreground="#93AABF" Opacity="0.42"
                                        TextTrimming="CharacterEllipsis" MaxLines="1" />
                           </StackPanel>
                         </Border>
@@ -349,8 +365,8 @@
                   <Grid x:Name="GroupTeachingHeader" ColumnDefinitions="Auto,*,Auto" Cursor="Hand"
                         PointerPressed="OnGroupTeachingToggle">
                     <TextBlock Text="📊" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="课件与教学" FontSize="12" FontWeight="Medium"
-                               Foreground="#DCE9F7" Margin="7,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="课件与教学" FontSize="11.5" FontWeight="Medium"
+                               Foreground="#D8E6F4" Opacity="0.92" Margin="7,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="2" x:Name="GroupTeachingChevron" Text="▾" FontSize="11"
                                Foreground="#6E869C" VerticalAlignment="Center" />
                   </Grid>
@@ -431,8 +447,8 @@
                   <Grid x:Name="GroupInkHeader" ColumnDefinitions="Auto,*,Auto" Cursor="Hand"
                         PointerPressed="OnGroupInkToggle">
                     <TextBlock Text="✏️" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="课堂批注" FontSize="12" FontWeight="Medium"
-                               Foreground="#DCE9F7" Margin="7,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="课堂批注" FontSize="11.5" FontWeight="Medium"
+                               Foreground="#D8E6F4" Opacity="0.92" Margin="7,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="2" x:Name="GroupInkChevron" Text="▾" FontSize="11"
                                Foreground="#6E869C" VerticalAlignment="Center" />
                   </Grid>
@@ -455,8 +471,8 @@
                   <Grid x:Name="GroupSystemHeader" ColumnDefinitions="Auto,*,Auto" Cursor="Hand"
                         PointerPressed="OnGroupSystemToggle">
                     <TextBlock Text="⚙️" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="系统综合" FontSize="12" FontWeight="Medium"
-                               Foreground="#DCE9F7" Margin="7,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="系统综合" FontSize="11.5" FontWeight="Medium"
+                               Foreground="#D8E6F4" Opacity="0.92" Margin="7,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="2" x:Name="GroupSystemChevron" Text="▾" FontSize="11"
                                Foreground="#6E869C" VerticalAlignment="Center" />
                   </Grid>
@@ -482,7 +498,8 @@
                     BorderBrush="#55FFD66B" BorderThickness="1" CornerRadius="8" Padding="8,4">
               <TextBlock x:Name="BirthdayText" Text="" FontSize="10.5" Foreground="#FFE9C2" />
             </Border>
-            <TextBlock x:Name="StatusText" Text="就绪" FontSize="10" Foreground="#76909F" TextWrapping="Wrap" />
+            <TextBlock x:Name="StatusText" Text="就绪" FontSize="10" Foreground="#76909F"
+                       Opacity="0.72" TextWrapping="Wrap" />
           </StackPanel>
 
           <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto" Margin="2,8,2,0">
@@ -490,8 +507,8 @@
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v1.4.0-beta.4" FontSize="9.5" LetterSpacing="0.4"
-                       Foreground="#5F7488" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2" Text="v1.4.0-beta.5" FontSize="9" LetterSpacing="0.5"
+                       Foreground="#41586C" Opacity="0.85" VerticalAlignment="Center" />
           </Grid>
         </Grid>
       </Grid>

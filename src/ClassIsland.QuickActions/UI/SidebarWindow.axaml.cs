@@ -1028,9 +1028,9 @@ public partial class SidebarWindow : Window
                 EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
                 GradientStops =
                 {
-                    new GradientStop(Color.FromArgb(0xCC, 0x18, 0x26, 0x36), 0),
-                    new GradientStop(Color.FromArgb(0xB8, 0x14, 0x20, 0x2E), 0.5),
-                    new GradientStop(Color.FromArgb(0xD8, 0x0F, 0x19, 0x24), 1),
+                    new GradientStop(Color.FromArgb(0xD2, 0x23, 0x35, 0x48), 0),
+                    new GradientStop(Color.FromArgb(0xC4, 0x1C, 0x2B, 0x3B), 0.5),
+                    new GradientStop(Color.FromArgb(0xD8, 0x16, 0x23, 0x31), 1),
                 },
             };
 
@@ -1040,15 +1040,15 @@ public partial class SidebarWindow : Window
                 EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
                 GradientStops =
                 {
-                    new GradientStop(Color.FromArgb(0x77, 0xFF, 0xFF, 0xFF), 0),
-                    new GradientStop(Color.FromArgb(0x11, 0xFF, 0xFF, 0xFF), 0.45),
-                    new GradientStop(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF), 1),
+                    new GradientStop(Color.FromArgb(0x9C, 0xFF, 0xFF, 0xFF), 0),
+                    new GradientStop(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF), 0.45),
+                    new GradientStop(Color.FromArgb(0x3E, 0xFF, 0xFF, 0xFF), 1),
                 },
             };
         }
         else
         {
-            PanelBackdrop.Background = new SolidColorBrush(Color.Parse("#F2121D2A"));
+            PanelBackdrop.Background = new SolidColorBrush(Color.Parse("#F21C2B39"));
             PanelEdge.BorderBrush = new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
         }
     }
@@ -1122,11 +1122,39 @@ public partial class SidebarWindow : Window
             return;
         }
 
-        LyricsPrevText.Text = _lyrics.Previous;
-        LyricsCurrentText.Text = string.IsNullOrWhiteSpace(_lyrics.Current) ? _lyrics.Status : _lyrics.Current;
-        LyricsNextText.Text = _lyrics.Next;
+        if (_lyrics.HasLyrics)
+        {
+            LyricsPrevText.Text = _lyrics.Previous;
+            LyricsCurrentText.Text = _lyrics.Current;
+            LyricsNextText.Text = _lyrics.Next;
 
-        LyricsPanel.IsVisible = _lyrics.HasLyrics || !string.IsNullOrWhiteSpace(_lyrics.Status);
+            LyricsPrevText.IsVisible = true;
+            LyricsNextText.IsVisible = true;
+            LyricsCurrentText.Opacity = 1.0;
+            LyricsCurrentText.FontWeight = FontWeight.Normal;
+            LyricsCurrentText.Foreground = Brush.Parse("#F4F9FF");
+            LyricsPanel.IsVisible = true;
+            return;
+        }
+
+        // 没有歌词时不用硬邦邦的「暂无歌词」破坏气氛：
+        // 没有任何播放会话 → 整块隐藏；在放（可能是纯音乐）→ 只给一句极淡的提示。
+        if (_media?.HasSession != true)
+        {
+            LyricsPanel.IsVisible = false;
+            return;
+        }
+
+        LyricsPrevText.Text = string.Empty;
+        LyricsNextText.Text = string.Empty;
+        LyricsPrevText.IsVisible = false;
+        LyricsNextText.IsVisible = false;
+
+        LyricsCurrentText.Text = "纯音乐，请欣赏";
+        LyricsCurrentText.Opacity = 0.38;
+        LyricsCurrentText.FontWeight = FontWeight.Light;
+        LyricsCurrentText.Foreground = Brush.Parse("#DCE9F7");
+        LyricsPanel.IsVisible = true;
     }
 
     private void UpdateEcosystemUi()
@@ -1558,6 +1586,27 @@ public partial class SidebarWindow : Window
         LyricsPrevText.Text = previous;
         LyricsCurrentText.Text = current;
         LyricsNextText.Text = next;
+
+        LyricsPrevText.IsVisible = true;
+        LyricsNextText.IsVisible = true;
+        LyricsCurrentText.Opacity = 1.0;
+        LyricsCurrentText.FontWeight = FontWeight.Normal;
+        LyricsCurrentText.Foreground = Brush.Parse("#F4F9FF");
+        LyricsPanel.IsVisible = true;
+    }
+
+    /// <summary>自检/截图用：把歌词面板切到「无歌词」空状态（与真实逻辑同一套视觉）。</summary>
+    public void PreviewNoLyrics()
+    {
+        LyricsPrevText.Text = string.Empty;
+        LyricsNextText.Text = string.Empty;
+        LyricsPrevText.IsVisible = false;
+        LyricsNextText.IsVisible = false;
+
+        LyricsCurrentText.Text = "纯音乐，请欣赏";
+        LyricsCurrentText.Opacity = 0.38;
+        LyricsCurrentText.FontWeight = FontWeight.Light;
+        LyricsCurrentText.Foreground = Brush.Parse("#DCE9F7");
         LyricsPanel.IsVisible = true;
     }
 

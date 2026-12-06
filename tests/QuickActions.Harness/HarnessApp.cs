@@ -866,6 +866,19 @@ internal sealed class HarnessApp : Application
 
             DispatcherTimer.RunOnce(() =>
             {
+                // 无歌词空状态：应只剩一句极淡的「纯音乐，请欣赏」，没有「暂无歌词」
+                sidebar.PreviewNoLyrics();
+            }, TimeSpan.FromMilliseconds(3900));
+
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.SaveShot(
+                    @"C:\Users\36896\WorkBuddy\2026-12-04-22-18-25\QuickActions\artifacts\sidebar-nolyrics.png");
+                HarnessLog.Write("no-lyrics render saved");
+            }, TimeSpan.FromMilliseconds(4250));
+
+            DispatcherTimer.RunOnce(() =>
+            {
                 HarnessLog.Write("media card preview ready");
                 ShutdownApp();
             }, TimeSpan.FromMilliseconds(options.ShowWhiteboardMs > 0 ? options.ShowWhiteboardMs : 9000));
