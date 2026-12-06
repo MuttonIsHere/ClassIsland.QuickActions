@@ -30,6 +30,7 @@ public sealed class SidebarService : IDisposable
     private readonly LessonHookService? _lessonHook;
     private readonly EcosystemService? _ecosystem;
     private readonly LyricsService? _lyrics;
+    private readonly AiService? _ai;
 
     private SidebarWindow? _window;
 
@@ -45,7 +46,8 @@ public sealed class SidebarService : IDisposable
         ScreenshotService? screenshot = null,
         LessonHookService? lessonHook = null,
         EcosystemService? ecosystem = null,
-        LyricsService? lyrics = null)
+        LyricsService? lyrics = null,
+        AiService? ai = null)
     {
         _settings = settings;
         _store = store;
@@ -59,6 +61,7 @@ public sealed class SidebarService : IDisposable
         _lessonHook = lessonHook;
         _ecosystem = ecosystem;
         _lyrics = lyrics;
+        _ai = ai;
     }
 
     public QuickActionsSettings Settings => _settings;
@@ -96,7 +99,7 @@ public sealed class SidebarService : IDisposable
                 return;
             }
 
-            _window = new SidebarWindow(_settings, Persist, _system, _whiteboard, _media, _slides, _spotlight, _timer, _screenshot, _lessonHook, _ecosystem, _lyrics);
+            _window = new SidebarWindow(_settings, Persist, _system, _whiteboard, _media, _slides, _spotlight, _timer, _screenshot, _lessonHook, _ecosystem, _lyrics, _ai);
             _window.Closed += (_, _) =>
             {
                 PluginLog.Info("侧边栏窗口已关闭");

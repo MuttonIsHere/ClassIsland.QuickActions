@@ -74,6 +74,11 @@ public partial class SidebarWindow : Window
     private readonly LessonHookService? _lessonHook;
     private readonly EcosystemService? _ecosystem;
     private readonly LyricsService? _lyrics;
+    private readonly AiService? _ai;
+
+    private double _ktvTextWidth;
+    private double _ktvRatioApplied = -1;
+    private DateTime _ktvLastTick = DateTime.UtcNow;
     private readonly DispatcherTimer? _systemStateTimer;
     private readonly DispatcherTimer? _mediaTimelineTimer;
     private readonly DispatcherTimer _marqueeTimer;
@@ -117,7 +122,8 @@ public partial class SidebarWindow : Window
         ScreenshotService? screenshot = null,
         LessonHookService? lessonHook = null,
         EcosystemService? ecosystem = null,
-        LyricsService? lyrics = null)
+        LyricsService? lyrics = null,
+        AiService? ai = null)
     {
         _settings = settings;
         _persist = persist;
@@ -131,6 +137,7 @@ public partial class SidebarWindow : Window
         _lessonHook = lessonHook;
         _ecosystem = ecosystem;
         _lyrics = lyrics;
+        _ai = ai;
         _settings.Normalize();
 
         if (_slides is not null)
@@ -160,6 +167,11 @@ public partial class SidebarWindow : Window
         if (_lyrics is not null)
         {
             _lyrics.Changed += () => Dispatcher.UIThread.Post(UpdateLyricsPanel);
+        }
+
+        if (_ai is not null)
+        {
+            _ai.QuoteChanged += () => Dispatcher.UIThread.Post(UpdateAiQuote);
         }
 
         InitializeComponent();
@@ -318,6 +330,14 @@ public partial class SidebarWindow : Window
 
         _mediaTimelineTimer?.Start();
         _marqueeTimer.Start();
+        _ktvLastTick = DateTime.UtcNow;
+
+        // AI 每日寄语：展开时顺手确保今天有一句（内部一天只请求一次，落盘缓存）。
+        UpdateAiQuote();
+        if (_ai is not null && _settings.EnableAiDailyQuote)
+        {
+            _ = _ai.EnsureDailyQuoteAsync();
+        }
 
         UpdateChrome();
         PluginLog.Info("面板展开");
@@ -369,6 +389,8 @@ public partial class SidebarWindow : Window
             ApplyGlass();
             ApplyModuleOrder();
             ApplyTheme(ResolveThemeColor());
+            UpdateLyricsPanel();
+            UpdateAiQuote();
             UpdateChrome();
             PluginLog.Info($"热应用配置：edge={_settings.Edge} 宽={_settings.PanelWidth} 高={_settings.PanelHeight}");
         }
@@ -1122,6 +1144,13 @@ public partial class SidebarWindow : Window
             return;
         }
 
+        // 字号跟随设置（设置页「歌词字号」热应用）
+        var size = _settings.LyricsFontSize;
+        LyricsCurrentText.FontSize = size;
+        LyricsPrevText.FontSize = size * 0.78;
+        LyricsNextText.FontSize = size * 0.78;
+        LyricsTransText.FontSize = size * 0.78;
+
         if (_lyrics.HasLyrics)
         {
             LyricsPrevText.Text = _lyrics.Previous;
@@ -1132,7 +1161,13 @@ public partial class SidebarWindow : Window
             LyricsNextText.IsVisible = true;
             LyricsCurrentText.Opacity = 1.0;
             LyricsCurrentText.FontWeight = FontWeight.Normal;
-            LyricsCurrentText.Foreground = Brush.Parse("#F4F9FF");
+
+            ApplyDuetLayout();
+            ApplyKtvBrush(force: true);
+
+            var translation = _lyrics.CurrentTranslation;
+            LyricsTransText.Text = translation;
+            LyricsTransText.IsVisible = !string.IsNullOrWhiteSpace(translation);
             LyricsPanel.IsVisible = true;
             return;
         }
@@ -1149,12 +1184,97 @@ public partial class SidebarWindow : Window
         LyricsNextText.Text = string.Empty;
         LyricsPrevText.IsVisible = false;
         LyricsNextText.IsVisible = false;
+        LyricsTransText.Text = string.Empty;
+        LyricsTransText.IsVisible = false;
 
         LyricsCurrentText.Text = "纯音乐，请欣赏";
+        LyricsCurrentText.Width = double.NaN;
+        LyricsCurrentText.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+        LyricsCurrentText.TextAlignment = TextAlignment.Left;
         LyricsCurrentText.Opacity = 0.38;
         LyricsCurrentText.FontWeight = FontWeight.Light;
         LyricsCurrentText.Foreground = Brush.Parse("#DCE9F7");
         LyricsPanel.IsVisible = true;
+    }
+
+    /// <summary>对唱分列：男声左、女声右；顺带按这行文本实测宽度给 KTV 渐变用。</summary>
+    private void ApplyDuetLayout()
+    {
+        var speaker = _settings.EnableDuetLayout ? _lyrics?.CurrentSpeaker ?? string.Empty : string.Empty;
+        var right = speaker == "女";
+        var align = speaker == "女" ? TextAlignment.Right
+            : speaker == "男" ? TextAlignment.Left
+            : TextAlignment.Center;
+
+        LyricsCurrentText.TextAlignment = align;
+        LyricsPrevText.TextAlignment = align;
+        LyricsNextText.TextAlignment = align;
+
+        // KTV 渐变是按「文本bounds」走的，所以必须把 TextBlock 宽度收紧到文字实际宽度，
+        // 否则短句会被整块点亮（进度和字不对位）。
+        _ktvTextWidth = MeasureLyricWidth(_lyrics?.Current ?? string.Empty, _settings.LyricsFontSize);
+        var available = Math.Max(40, PanelRoot.Bounds.Width - 68);
+        LyricsCurrentText.Width = Math.Min(available, Math.Max(24, _ktvTextWidth));
+        LyricsCurrentText.HorizontalAlignment = right
+            ? Avalonia.Layout.HorizontalAlignment.Right
+            : speaker == "男"
+                ? Avalonia.Layout.HorizontalAlignment.Left
+                : Avalonia.Layout.HorizontalAlignment.Center;
+    }
+
+    private static double MeasureLyricWidth(string text, double fontSize)
+    {
+        try
+        {
+            var formatted = new FormattedText(
+                string.IsNullOrEmpty(text) ? "M" : text,
+                System.Globalization.CultureInfo.CurrentCulture,
+                FlowDirection.LeftToRight,
+                new Typeface(FontFamily.Parse("Segoe UI, Microsoft YaHei UI")),
+                fontSize,
+                Brushes.White);
+            return Math.Ceiling(formatted.Width) + 2;
+        }
+        catch
+        {
+            return Math.Max(24, text.Length * fontSize * 0.95);
+        }
+    }
+
+    /// <summary>KTV 逐字高亮：主色已唱段 + 淡色未唱段，硬切换点跟着播放进度走。</summary>
+    private void ApplyKtvBrush(bool force = false)
+    {
+        if (_lyrics is null || !_lyrics.HasLyrics)
+        {
+            return;
+        }
+
+        var ratio = _settings.EnableKtvHighlight ? Math.Clamp(_lyrics.KtvRatio, 0, 1) : 1.0;
+        if (!force && Math.Abs(ratio - _ktvRatioApplied) < 0.02)
+        {
+            return;
+        }
+
+        _ktvRatioApplied = ratio;
+
+        var sung = Lighten(_lastAccent, 0.55);
+        var unsung = Color.FromArgb(0x52, 0xDF, 0xEA, 0xF7);
+
+        var cut = Math.Clamp(ratio, 0, 1);
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(sung, 0),
+                new GradientStop(sung, cut),
+                new GradientStop(unsung, Math.Min(1, cut + 0.0005)),
+                new GradientStop(unsung, 1),
+            },
+        };
+
+        LyricsCurrentText.Foreground = brush;
     }
 
     private void UpdateEcosystemUi()
@@ -1530,18 +1650,19 @@ public partial class SidebarWindow : Window
     /// 自检/截图用：把窗口自身渲染成 PNG（RenderTargetBitmap），完全不依赖屏幕 z-order。
     /// 多 Topmost 窗口（PPT 放映 / WorkBuddy / 浏览器）抢前台时，外部抓屏会拍到别人，这个不会。
     /// </summary>
-    public void SaveShot(string path)
+    public void SaveShot(string path, double scale = 1)
     {
         try
         {
-            // 截图固定 1:1（96 DPI）：高缩放下按 RenderScaling 放大再显示会被二次缩放，
-            // 中文字重看起来「发胖变形」。这里只用于自检，不影响真实 UI。
+            // 默认 1:1（96 DPI）：高缩放下按 RenderScaling 放大再显示会被二次缩放，
+            // 中文字重看起来「发胖变形」。scale=2 时按 192 DPI 超采样，用于看细节。
+            var s = scale > 0 ? scale : 1;
             var pixelSize = new PixelSize(
-                Math.Max(1, (int)Math.Round(ClientSize.Width)),
-                Math.Max(1, (int)Math.Round(ClientSize.Height)));
+                Math.Max(1, (int)Math.Round(ClientSize.Width * s)),
+                Math.Max(1, (int)Math.Round(ClientSize.Height * s)));
 
             using var rtb = new Avalonia.Media.Imaging.RenderTargetBitmap(
-                pixelSize, new Avalonia.Vector(96, 96));
+                pixelSize, new Avalonia.Vector(96 * s, 96 * s));
 
             // 必须渲染整个窗口（this）：只渲染 PanelRoot 会在高 DPI 下被水平拉伸，字体变胖。
             rtb.Render(this);
@@ -1581,7 +1702,9 @@ public partial class SidebarWindow : Window
     }
 
     /// <summary>自检/截图用：直接填入三行歌词。</summary>
-    public void PreviewLyrics(string previous, string current, string next)
+    /// <summary>自检/截图用：直接填入三行歌词（可带对唱角色、AI 译文、KTV 进度）。</summary>
+    public void PreviewLyrics(string previous, string current, string next,
+        string speaker = "", string translation = "", double ktvRatio = 1.0)
     {
         LyricsPrevText.Text = previous;
         LyricsCurrentText.Text = current;
@@ -1591,8 +1714,51 @@ public partial class SidebarWindow : Window
         LyricsNextText.IsVisible = true;
         LyricsCurrentText.Opacity = 1.0;
         LyricsCurrentText.FontWeight = FontWeight.Normal;
-        LyricsCurrentText.Foreground = Brush.Parse("#F4F9FF");
+
+        // 与真实逻辑同一套：对唱对齐 + 收窄宽度 + KTV 渐变
+        var right = speaker == "女";
+        var align = speaker == "女" ? TextAlignment.Right
+            : speaker == "男" ? TextAlignment.Left
+            : TextAlignment.Center;
+        LyricsCurrentText.TextAlignment = align;
+        LyricsPrevText.TextAlignment = align;
+        LyricsNextText.TextAlignment = align;
+
+        var width = MeasureLyricWidth(current, _settings.LyricsFontSize);
+        var available = Math.Max(40, PanelRoot.Bounds.Width - 68);
+        LyricsCurrentText.Width = Math.Min(available, Math.Max(24, width));
+        LyricsCurrentText.HorizontalAlignment = right
+            ? Avalonia.Layout.HorizontalAlignment.Right
+            : speaker == "男"
+                ? Avalonia.Layout.HorizontalAlignment.Left
+                : Avalonia.Layout.HorizontalAlignment.Center;
+
+        var cut = Math.Clamp(ktvRatio, 0, 1);
+        var sung = Lighten(_lastAccent, 0.55);
+        var unsung = Color.FromArgb(0x52, 0xDF, 0xEA, 0xF7);
+        LyricsCurrentText.Foreground = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(sung, 0),
+                new GradientStop(sung, cut),
+                new GradientStop(unsung, Math.Min(1, cut + 0.0005)),
+                new GradientStop(unsung, 1),
+            },
+        };
+
+        LyricsTransText.Text = translation;
+        LyricsTransText.IsVisible = !string.IsNullOrWhiteSpace(translation);
         LyricsPanel.IsVisible = true;
+    }
+
+    /// <summary>自检/截图用：填入 AI 每日寄语。</summary>
+    public void PreviewAiQuote(string quote)
+    {
+        AiQuoteText.Text = quote;
+        AiQuoteCard.IsVisible = !string.IsNullOrWhiteSpace(quote);
     }
 
     /// <summary>自检/截图用：把歌词面板切到「无歌词」空状态（与真实逻辑同一套视觉）。</summary>
@@ -1789,7 +1955,7 @@ public partial class SidebarWindow : Window
         // 换歌就拉一次歌词（服务内部按「歌名|歌手」去重，不会重复请求）。
         if (hasSession && hasTitle)
         {
-            _ = _lyrics?.EnsureAsync(_media.Title, _media.Artist);
+            _ = _lyrics?.EnsureAsync(_media.Title, _media.Artist, _media.Duration);
         }
 
         // 封面：有就显示，没有用占位图
@@ -1893,6 +2059,37 @@ public partial class SidebarWindow : Window
     {
         ScrollText(MediaTitleText, MediaTitleCanvas, _titleShift, ref _titleOffset);
         ScrollText(MediaArtistText, MediaArtistCanvas, _artistShift, ref _artistOffset);
+
+        // KTV 逐字高亮：50ms 一帧按「已过时间」本地补间，避免等 500ms 的 SMTC 轮询。
+        // 只在面板展开且确实在放歌时才走，收起后定时器本来就停了。
+        var now = DateTime.UtcNow;
+        var elapsed = (now - _ktvLastTick).TotalSeconds;
+        _ktvLastTick = now;
+
+        if (_lyrics is not null && _settings.EnableKtvHighlight && _media?.IsPlaying == true)
+        {
+            _lyrics.AdvanceKtv(Math.Clamp(elapsed, 0, 0.25));
+            ApplyKtvBrush();
+        }
+    }
+
+    private void UpdateAiQuote()
+    {
+        if (_ai is null || !_settings.EnableAiDailyQuote)
+        {
+            AiQuoteCard.IsVisible = false;
+            return;
+        }
+
+        var quote = _ai.DailyQuote;
+        if (string.IsNullOrWhiteSpace(quote))
+        {
+            AiQuoteCard.IsVisible = false;
+            return;
+        }
+
+        AiQuoteText.Text = quote;
+        AiQuoteCard.IsVisible = true;
     }
 
     // ══ 莫奈取色：主题色联动 ═══════════════════════════════════════════════
@@ -1932,10 +2129,7 @@ public partial class SidebarWindow : Window
         var second = SecondaryOf(safe);
 
         Handle.Background = Gradient(safe, second, horizontal: true);
-
-        LogoBadge.Background = new SolidColorBrush(Alpha(safe, 0x26));
-        LogoBadge.BorderBrush = new SolidColorBrush(Alpha(safe, 0x55));
-        LogoIcon.Fill = new SolidColorBrush(Alpha(safe, 0xF0));
+        TitleAccent.Background = Gradient(Lighten(safe, 0.45), safe, horizontal: false);
         MediaPlayButton.Background = new SolidColorBrush(Alpha(safe, 0x2A));
         SlideResumeButton.Background = new SolidColorBrush(Alpha(safe, 0x2A));
 
@@ -1982,6 +2176,17 @@ public partial class SidebarWindow : Window
         (byte)Math.Clamp(c.R * 0.62 + 55, 0, 255),
         (byte)Math.Clamp(c.G * 0.72 + 78, 0, 255),
         (byte)Math.Clamp(c.B * 0.82 + 96, 0, 255));
+
+    /// <summary>把颜色按 t 比例混向白色（0 = 原色，1 = 纯白）。</summary>
+    private static Color Lighten(Color color, double t)
+    {
+        var k = Math.Clamp(t, 0, 1);
+        return Color.FromArgb(
+            color.A,
+            (byte)Math.Round(color.R + (255 - color.R) * k),
+            (byte)Math.Round(color.G + (255 - color.G) * k),
+            (byte)Math.Round(color.B + (255 - color.B) * k));
+    }
 
     private static LinearGradientBrush Gradient(Color a, Color b, bool horizontal)
     {

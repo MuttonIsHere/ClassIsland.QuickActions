@@ -71,6 +71,37 @@ public sealed class QuickActionsSettings
     /// <summary>模块排序（逗号分隔的四个代号：media,teaching,ink,system）。</summary>
     public string ModuleOrder { get; set; } = "media,teaching,ink,system";
 
+    // ── 媒体与歌词 ────────────────────────────────────────────────────────
+
+    /// <summary>歌词当前行字号（10–15），上下句按比例缩小。</summary>
+    public double LyricsFontSize { get; set; } = 11.5;
+
+    /// <summary>逐字高亮（KTV 效果）：当前行按播放进度从左到右点亮。</summary>
+    public bool EnableKtvHighlight { get; set; } = true;
+
+    /// <summary>对唱分列：识别「男：/女：」标签，男声左对齐、女声右对齐。</summary>
+    public bool EnableDuetLayout { get; set; } = true;
+
+    // ── AI 大模型 ────────────────────────────────────────────────────────
+
+    /// <summary>选中的服务商预设名（只用于回填下拉框，真实地址看 AiBaseUrl）。</summary>
+    public string AiPreset { get; set; } = "DeepSeek";
+
+    /// <summary>OpenAI 兼容 Base URL（含 /v1 之类后缀，末尾不带 /）。</summary>
+    public string AiBaseUrl { get; set; } = "https://api.deepseek.com/v1";
+
+    /// <summary>模型名称（如 deepseek-chat / glm-4）。</summary>
+    public string AiModel { get; set; } = "deepseek-chat";
+
+    /// <summary>API Key（明文存在插件配置目录，仅本机）。</summary>
+    public string AiApiKey { get; set; } = string.Empty;
+
+    /// <summary>AI 歌词翻译：外语歌词在下方显示中文翻译。</summary>
+    public bool EnableAiLyricsTranslation { get; set; }
+
+    /// <summary>AI 每日寄语：每天生成一句班级寄语显示在侧边栏。</summary>
+    public bool EnableAiDailyQuote { get; set; }
+
     /// <summary>主题色模式：cover=跟随封面 / blue=系统蓝 / custom=自定义。</summary>
     public string ThemeMode { get; set; } = "cover";
 
@@ -148,6 +179,21 @@ public sealed class QuickActionsSettings
 
         LockAutoUnlockSeconds = Math.Clamp(LockAutoUnlockSeconds, 30, 600);
         LockPasswordHash = (LockPasswordHash ?? string.Empty).Trim();
+
+        // 歌词字号：太小看不见、太大把卡片撑爆。
+        LyricsFontSize = Math.Clamp(
+            double.IsFinite(LyricsFontSize) && LyricsFontSize > 0 ? LyricsFontSize : 11.5, 9.5, 15);
+
+        // AI 配置：只做格式清理，绝不校验 Key 是否有效（离线也要能存）。
+        AiBaseUrl = (AiBaseUrl ?? string.Empty).Trim().TrimEnd('/');
+        if (AiBaseUrl.Length == 0)
+        {
+            AiBaseUrl = "https://api.deepseek.com/v1";
+        }
+
+        AiModel = (AiModel ?? string.Empty).Trim();
+        AiApiKey = (AiApiKey ?? string.Empty).Trim();
+        AiPreset = string.IsNullOrWhiteSpace(AiPreset) ? "Custom" : AiPreset.Trim();
 
         // 快捷键解析不了就退回默认，绝不留一个"配了但按不出来"的组合。
         if (!Platform.HotkeyChord.TryParse(LockHotkey, out _, out _))

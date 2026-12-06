@@ -48,8 +48,9 @@ public sealed class QuickActionsPlugin : PluginBase
             var screenshot = new ScreenshotService(settings);
             var lessonHook = new LessonHookService();
             var ecosystem = new EcosystemService(PluginConfigFolder);
-            var lyrics = new LyricsService();
-            var sidebar = new SidebarService(settings, store, system, whiteboard, media, slides, spotlight, timer, screenshot, lessonHook, ecosystem, lyrics);
+            var ai = new AiService(settings, PluginConfigFolder);
+            var lyrics = new LyricsService(settings, ai);
+            var sidebar = new SidebarService(settings, store, system, whiteboard, media, slides, spotlight, timer, screenshot, lessonHook, ecosystem, lyrics, ai);
 
             services.AddSingleton(store);
             services.AddSingleton(settings);
@@ -62,6 +63,7 @@ public sealed class QuickActionsPlugin : PluginBase
             services.AddSingleton(screenshot);
             services.AddSingleton(lessonHook);
             services.AddSingleton(ecosystem);
+            services.AddSingleton(ai);
             services.AddSingleton(lyrics);
             services.AddSingleton(sidebar);
 

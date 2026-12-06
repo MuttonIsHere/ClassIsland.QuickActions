@@ -817,8 +817,10 @@ internal sealed class HarnessApp : Application
                 }
 
                 sidebar.PreviewProgress(0.42, "1:53", "4:29");
-                sidebar.PreviewLyrics("故事的小黄花", "从出生那年就飘着", "童年的荡秋千");
+                sidebar.PreviewLyrics("故事的小黄花", "从出生那年就飘着", "童年的荡秋千",
+                    speaker: "女", translation: "AI 译文：故事里的小黄花，从出生那年就一直飘着", ktvRatio: 0.55);
                 sidebar.PreviewEcosystem("🎂 距 李小明 生日还有 12 天", "今日调课：第 3 节 语文 → 数学");
+                sidebar.PreviewAiQuote("别怕走得慢，怕的是站在原地看别人跑。");
             }, TimeSpan.FromMilliseconds(1100));
 
             DispatcherTimer.RunOnce(() =>
@@ -843,6 +845,9 @@ internal sealed class HarnessApp : Application
                 // 莫奈取色对比：暖色封面（先滚回顶部并设色）
                 sidebar.PreviewScrollToTop();
                 sidebar.PreviewAccent(Avalonia.Media.Color.Parse("#FF8A3D"));
+                // 暖色 + 独唱：当前行居中、KTV 进度 62%
+                sidebar.PreviewLyrics("故事的小黄花", "从出生那年就飘着", "童年的荡秋千",
+                    speaker: "", translation: "AI 译文：故事里的小黄花，从出生那年就一直飘着", ktvRatio: 0.62);
             }, TimeSpan.FromMilliseconds(2350));
 
             DispatcherTimer.RunOnce(() =>
@@ -855,6 +860,9 @@ internal sealed class HarnessApp : Application
             DispatcherTimer.RunOnce(() =>
             {
                 sidebar.PreviewAccent(Avalonia.Media.Color.Parse("#22B8C8"));
+                // 冷色 + 对唱男声：左对齐、KTV 进度 88%
+                sidebar.PreviewLyrics("故事的小黄花", "从出生那年就飘着", "童年的荡秋千",
+                    speaker: "男", translation: "", ktvRatio: 0.88);
             }, TimeSpan.FromMilliseconds(3050));
 
             DispatcherTimer.RunOnce(() =>

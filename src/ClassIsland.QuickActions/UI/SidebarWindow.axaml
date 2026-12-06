@@ -48,11 +48,26 @@
 
   <Window.Styles>
     <Style Selector="Border.tile">
-      <Setter Property="Background" Value="#12FFFFFF" />
-      <Setter Property="BorderBrush" Value="#1AFFFFFF" />
+      <Setter Property="Background">
+        <Setter.Value>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#1CFFFFFF" Offset="0" />
+            <GradientStop Color="#0BFFFFFF" Offset="1" />
+          </LinearGradientBrush>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="BorderBrush">
+        <Setter.Value>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#2BFFFFFF" Offset="0" />
+            <GradientStop Color="#10FFFFFF" Offset="1" />
+          </LinearGradientBrush>
+        </Setter.Value>
+      </Setter>
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="11" />
-      <Setter Property="Padding" Value="9,8" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="BoxShadow" Value="0 3 10 0 #14000000" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Transitions">
         <Transitions>
@@ -79,11 +94,28 @@
 
     <!-- 折叠分区外框 -->
     <Style Selector="Border.group">
-      <Setter Property="Background" Value="#0DFFFFFF" />
-      <Setter Property="BorderBrush" Value="#17FFFFFF" />
+      <!-- 液态玻璃：顶部微亮、底部微暗的竖向渐变 + 1px 上亮下暗描边 + 极柔阴影 -->
+      <Setter Property="Background">
+        <Setter.Value>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#18FFFFFF" Offset="0" />
+            <GradientStop Color="#0AFFFFFF" Offset="0.55" />
+            <GradientStop Color="#06FFFFFF" Offset="1" />
+          </LinearGradientBrush>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="BorderBrush">
+        <Setter.Value>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#2AFFFFFF" Offset="0" />
+            <GradientStop Color="#12FFFFFF" Offset="1" />
+          </LinearGradientBrush>
+        </Setter.Value>
+      </Setter>
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="13" />
-      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="Padding" Value="10,9" />
+      <Setter Property="BoxShadow" Value="0 4 14 0 #1A000000" />
     </Style>
   </Window.Styles>
 
@@ -175,21 +207,20 @@
 
         <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="12,0,12,10">
 
-          <!-- 标题（顶部留 20px 呼吸位，绝不让任何东西压上来） -->
-          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0,20,0,12">
-            <Border x:Name="LogoBadge" Width="34" Height="36" CornerRadius="11"
-                    Background="#263D9BEA" BorderBrush="#553D9BEA" BorderThickness="1">
-              <Path x:Name="LogoIcon" Data="M12.5,2.5 L5.5,12.5 H10.5 L9,21 L17.5,10 H12.2 Z"
-                    Fill="#7FC4FF" Stretch="Uniform" Width="15" Height="16"
-                    HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="2">
-              <TextBlock Text="控制中心" FontSize="15" FontWeight="SemiBold" Foreground="#F5FAFF" />
-              <TextBlock Text="QUICK ACTIONS" FontSize="8" LetterSpacing="2.8"
-                         Foreground="#7E96AE" Opacity="0.85" />
+          <!-- 标题（纯文字 + 1px 渐变强调条；顶留 20px 呼吸位，任何东西都不许压上来） -->
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="2,20,2,14">
+            <StackPanel VerticalAlignment="Center" Spacing="3">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <Border x:Name="TitleAccent" Width="3" Height="15" CornerRadius="1.5"
+                        VerticalAlignment="Center" Background="#FF3D9BEA" />
+                <TextBlock Text="控制中心" FontSize="15" FontWeight="SemiBold" LetterSpacing="0.4"
+                           Foreground="#F5FAFF" />
+              </StackPanel>
+              <TextBlock Text="QUICK ACTIONS" Margin="10,0,0,0" FontSize="7.8" LetterSpacing="3.4"
+                         Foreground="#7E96AE" Opacity="0.62" />
             </StackPanel>
-            <Border Grid.Column="2" x:Name="CollapseChip" Width="26" Height="26" CornerRadius="8"
-                    Background="#14FFFFFF" VerticalAlignment="Top" Cursor="Hand"
+            <Border Grid.Column="1" x:Name="CollapseChip" Width="26" Height="26" CornerRadius="8"
+                    Background="#14FFFFFF" VerticalAlignment="Center" Cursor="Hand"
                     ToolTip.Tip="收起面板" PointerPressed="OnCollapsePressed">
               <Path x:Name="CollapseChevron"
                     Data="M7,2 L3,6.5 L7,11"
@@ -328,20 +359,25 @@
                           </Border>
                         </Grid>
 
-                        <!-- 歌词：上句 / 当前句 / 下句（QQ 音乐 LRC 时间轴） -->
+                        <!-- 歌词：上句 / 当前句（KTV 逐字高亮）/ 下句 + AI 中文翻译 -->
                         <Border x:Name="LyricsPanel" IsVisible="False"
                                 Background="#0CFFFFFF" BorderBrush="#12FFFFFF" BorderThickness="1"
-                                CornerRadius="10" Padding="9,7">
+                                CornerRadius="10" Padding="10,8">
                           <StackPanel Spacing="5">
                             <TextBlock x:Name="LyricsPrevText" Text="" FontSize="8.8" FontWeight="Light"
-                                       Foreground="#93AABF" Opacity="0.42"
+                                       Foreground="#93AABF" Opacity="0.4"
                                        TextTrimming="CharacterEllipsis" MaxLines="1" />
-                            <TextBlock x:Name="LyricsCurrentText" Text="正在匹配歌词…" FontSize="10.5"
-                                       FontWeight="Normal" Foreground="#F4F9FF" TextWrapping="Wrap"
-                                       MaxLines="2" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="LyricsCurrentText" Text="正在匹配歌词…" FontSize="11.5"
+                                       FontWeight="Normal" Foreground="#F4F9FF"
+                                       TextWrapping="NoWrap" MaxLines="1"
+                                       TextTrimming="CharacterEllipsis" />
                             <TextBlock x:Name="LyricsNextText" Text="" FontSize="8.8" FontWeight="Light"
-                                       Foreground="#93AABF" Opacity="0.42"
+                                       Foreground="#93AABF" Opacity="0.4"
                                        TextTrimming="CharacterEllipsis" MaxLines="1" />
+                            <TextBlock x:Name="LyricsTransText" Text="" IsVisible="False"
+                                       FontSize="8.8" FontWeight="Light" Foreground="#A6C6E4" Opacity="0.78"
+                                       TextWrapping="Wrap" MaxLines="2" Margin="0,1,0,0"
+                                       TextTrimming="CharacterEllipsis" />
                           </StackPanel>
                         </Border>
                       </StackPanel>
@@ -493,6 +529,18 @@
           </ScrollViewer>
 
           <StackPanel Grid.Row="3" Spacing="2" Margin="2,6,0,0">
+            <!-- AI 每日寄语（开启且拿到内容才显示） -->
+            <Border x:Name="AiQuoteCard" IsVisible="False" Background="#0FFFFFFF"
+                    BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="9" Padding="9,7"
+                    Margin="0,0,0,3">
+              <StackPanel Spacing="3">
+                <TextBlock Text="AI 每日寄语" FontSize="8" LetterSpacing="1.2"
+                           Foreground="#7E96AE" Opacity="0.7" />
+                <TextBlock x:Name="AiQuoteText" Text="" FontSize="10" FontWeight="Light"
+                           Foreground="#DBE8F6" TextWrapping="Wrap" MaxLines="3" />
+              </StackPanel>
+            </Border>
+
             <!-- 联动：距离下个同学生日 -->
             <Border x:Name="BirthdayBar" IsVisible="False" Background="#1FFFD66B"
                     BorderBrush="#55FFD66B" BorderThickness="1" CornerRadius="8" Padding="8,4">
@@ -507,7 +555,7 @@
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v1.4.0-beta.5" FontSize="9" LetterSpacing="0.5"
+            <TextBlock Grid.Column="2" Text="v2.0.0-beta.1" FontSize="9" LetterSpacing="0.5"
                        Foreground="#41586C" Opacity="0.85" VerticalAlignment="Center" />
           </Grid>
         </Grid>
