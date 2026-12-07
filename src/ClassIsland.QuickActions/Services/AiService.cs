@@ -131,13 +131,16 @@ public sealed class AiService
         _translationCache[key] = result;
 
         // 缓存只留最近 6 首，避免一整晚连播把内存顶起来。
+        // 注意：不能边遍历 Keys 边 Remove（会抛 InvalidOperationException），先取键再删。
         while (_translationCache.Count > 6)
         {
-            foreach (var stale in _translationCache.Keys)
+            var stale = _translationCache.Keys.FirstOrDefault();
+            if (stale is null)
             {
-                _translationCache.Remove(stale);
                 break;
             }
+
+            _translationCache.Remove(stale);
         }
 
         return result;

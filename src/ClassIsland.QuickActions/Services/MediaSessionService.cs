@@ -232,7 +232,16 @@ public sealed class MediaSessionService : IDisposable
     private async void OnMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender,
         MediaPropertiesChangedEventArgs args)
     {
-        await RefreshMediaPropertiesAsync();
+        // async void 里漏出的异常会直接打到 Dispatcher → 宿主崩溃。
+        // Refresh 自己已有 try，这里再兜一层，任何情况都不能影响大屏。
+        try
+        {
+            await RefreshMediaPropertiesAsync();
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn("媒体控制：属性变更处理异常（已忽略）：" + ex.Message);
+        }
     }
 
     private void OnPlaybackInfoChanged(GlobalSystemMediaTransportControlsSession sender,
@@ -307,9 +316,21 @@ public sealed class MediaSessionService : IDisposable
             using var ras = await reference.OpenReadAsync();
             using var stream = ras.AsStreamForRead();
             var bitmap = new Bitmap(stream);
+
+            // 换歌时必须把旧封面 Dispose：不释放的话一晚连播几十首就是几十张解码图堆在内存里。
+            var old = _thumbnail;
             _thumbnail = bitmap;
             _thumbnailKey = key;
             _accentColor = DominantColor(bitmap);
+
+            try
+            {
+                old?.Dispose();
+            }
+            catch
+            {
+                // 旧图可能正被渲染线程引用，释放失败交给 GC。
+            }
         }
         catch (Exception ex)
         {

@@ -612,7 +612,7 @@
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v2.1.0" FontSize="9" LetterSpacing="0.5"
+            <TextBlock Grid.Column="2" Text="v2.1.1" FontSize="9" LetterSpacing="0.5"
                        Foreground="#41586C" Opacity="0.85" VerticalAlignment="Center" />
           </Grid>
         </Grid>

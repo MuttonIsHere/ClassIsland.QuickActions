@@ -88,6 +88,8 @@ public partial class SidebarWindow : Window
     private bool _autoPromptActive;
     private bool _autoPromptInteracted;
     private DateTime _lastManualCollapseUtc = DateTime.MinValue;
+    private string _autoPromptedFile = string.Empty;   // 同一份课件只主动提示一次
+    private bool _autoPromptExpandedByMe;               // 面板是不是这次自动拉出来的
     private int _lyricVisualLines = 1;
     private double _ktvRatioApplied = -1;
     private DateTime _ktvLastTick = DateTime.UtcNow;
@@ -155,58 +157,41 @@ public partial class SidebarWindow : Window
         _ai = ai;
         _settings.Normalize();
 
+        // 订阅一律用**具名方法**：窗口关闭时要能反订阅，
+        // 否则窗口重建后旧实例仍挂在长生命周期服务上（重复刷新 + 已关闭窗口收到回调）。
         if (_slides is not null)
         {
-            // 监听在后台线程轮询，这里统一编组回 UI 线程。
-            _slides.Changed += () => Dispatcher.UIThread.Post(() =>
-            {
-                UpdateSlideCard();
-                TryAutoPrompt();
-            });
+            _slides.Changed += OnSlidesChanged;
         }
 
         if (_media is not null)
         {
-            // 事件可能来自线程池线程，统一编组到 UI 线程再改控件。
-            _media.StateChanged += () => Dispatcher.UIThread.Post(UpdateMediaCard);
+            _media.StateChanged += OnMediaStateChanged;
         }
 
         if (_whiteboard is not null)
         {
-            // 白板内部退出（红叉 / 双 Esc）也会触发，按钮文字立刻变回「白板批注」。
-            _whiteboard.PenModeChanged += () => Dispatcher.UIThread.Post(() =>
-            {
-                UpdateWhiteboardAction();
-                if (_whiteboard.IsPenMode)
-                {
-                    // 进画笔模式 → 取消倒计时，别在老师写字时把面板抽走
-                    CancelAutoPrompt();
-                    HideSlideAutoPrompt();
-                }
-            });
+            _whiteboard.PenModeChanged += OnWhiteboardPenModeChanged;
         }
 
         if (_lessonHook is not null)
         {
-            // ClassIsland 上课事件（可能来自主计时器线程），编组到 UI 线程再弹续播提示。
-            _lessonHook.ClassStarted += () => Dispatcher.UIThread.Post(OnClassStarted);
+            _lessonHook.ClassStarted += OnClassStartedEvent;
         }
 
         if (_lyrics is not null)
         {
-            _lyrics.Changed += () => Dispatcher.UIThread.Post(UpdateLyricsPanel);
+            _lyrics.Changed += OnLyricsChanged;
         }
 
         if (_ai is not null)
         {
-            _ai.QuoteChanged += () => Dispatcher.UIThread.Post(UpdateAiQuote);
+            _ai.QuoteChanged += OnAiQuoteChanged;
         }
 
         if (_ecosystem is not null)
         {
-            // v2.0.1：联动数据由 FileSystemWatcher / 10 秒轮询驱动，
-            // 兄弟插件改完文件立刻回到 UI 线程刷新（不再只在展开时读一次）。
-            _ecosystem.Changed += () => Dispatcher.UIThread.Post(UpdateEcosystemUi);
+            _ecosystem.Changed += OnEcosystemChanged;
         }
 
         InitializeComponent();
@@ -301,6 +286,33 @@ public partial class SidebarWindow : Window
         }
     }
 
+    private void OnSlidesChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        UpdateSlideCard();
+        TryAutoPrompt();
+    });
+
+    private void OnMediaStateChanged() => Dispatcher.UIThread.Post(UpdateMediaCard);
+
+    private void OnWhiteboardPenModeChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        UpdateWhiteboardAction();
+        if (_whiteboard?.IsPenMode == true)
+        {
+            // 进画笔模式 → 取消倒计时，别在老师写字时把面板抽走
+            CancelAutoPrompt();
+            HideSlideAutoPrompt();
+        }
+    });
+
+    private void OnClassStartedEvent() => Dispatcher.UIThread.Post(OnClassStarted);
+
+    private void OnLyricsChanged() => Dispatcher.UIThread.Post(UpdateLyricsPanel);
+
+    private void OnAiQuoteChanged() => Dispatcher.UIThread.Post(UpdateAiQuote);
+
+    private void OnEcosystemChanged() => Dispatcher.UIThread.Post(UpdateEcosystemUi);
+
     protected override void OnClosed(EventArgs e)
     {
         try
@@ -310,6 +322,19 @@ public partial class SidebarWindow : Window
             _animationTimer.Stop();
             _mediaTimelineTimer?.Stop();
             _marqueeTimer.Stop();
+            _autoPromptTimer.Stop();
+            _systemStateTimer?.Stop();
+            CancelAutoPrompt();
+
+            // 反订阅：窗口可能被销毁后重建（改设置、插件重载），
+            // 不摘钩子会让旧窗口继续收事件 —— 重复刷新、甚至访问已销毁控件。
+            if (_slides is not null) _slides.Changed -= OnSlidesChanged;
+            if (_media is not null) _media.StateChanged -= OnMediaStateChanged;
+            if (_whiteboard is not null) _whiteboard.PenModeChanged -= OnWhiteboardPenModeChanged;
+            if (_lessonHook is not null) _lessonHook.ClassStarted -= OnClassStartedEvent;
+            if (_lyrics is not null) _lyrics.Changed -= OnLyricsChanged;
+            if (_ai is not null) _ai.QuoteChanged -= OnAiQuoteChanged;
+            if (_ecosystem is not null) _ecosystem.Changed -= OnEcosystemChanged;
         }
         catch (Exception ex)
         {
@@ -1158,14 +1183,22 @@ public partial class SidebarWindow : Window
             return;
         }
 
-        ShowSlideAutoPrompt(record);
-
-        if (_expanded)
+        // 同一份课件只提示一次：翻页也会触发 Changed，否则每页都弹一次
+        if (!string.IsNullOrEmpty(record.Path)
+            && string.Equals(record.Path, _autoPromptedFile, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
 
-        Expand(animate: true);
+        _autoPromptedFile = record.Path;
+        ShowSlideAutoPrompt(record);
+
+        _autoPromptExpandedByMe = !_expanded;
+        if (_autoPromptExpandedByMe)
+        {
+            Expand(animate: true);
+        }
+
         StartAutoPromptCountdown();
     }
 
@@ -1220,12 +1253,15 @@ public partial class SidebarWindow : Window
         _autoPromptActive = false;
         HideSlideAutoPrompt();
 
-        // 老师已经动过面板 → 不收回（交互即视为「我要用」）
-        if (!_autoPromptInteracted && _expanded)
+        // 老师动过面板 → 不收回（交互即视为「我要用」）；
+        // 面板本来就是展开的 → 只收提示卡，不动老师正在看的面板。
+        if (!_autoPromptInteracted && _autoPromptExpandedByMe && _expanded)
         {
             PluginLog.Info("自动提示：停留超时，侧边栏自动收回");
             Collapse(animate: true);
         }
+
+        _autoPromptExpandedByMe = false;
     }
 
     private void CancelAutoPrompt()
@@ -1245,6 +1281,7 @@ public partial class SidebarWindow : Window
         e.Handled = true;
         CancelAutoPrompt();
         HideSlideAutoPrompt();
+        _autoPromptExpandedByMe = false;
 
         var message = _slides?.Resume() ?? "当前没有可续播的课件";
         StatusText.Text = message;
@@ -1534,6 +1571,7 @@ public partial class SidebarWindow : Window
         LyricsTransText.IsVisible = false;
 
         LyricsCurrentText.Text = "纯音乐，请欣赏";
+        _lyricVisualLines = 1;   // 空状态没有逐字，状态要复位，否则下一首歌会误判多行
         LyricsCurrentText.Width = double.NaN;
         LyricsCurrentText.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
         LyricsCurrentText.TextAlignment = TextAlignment.Left;
@@ -2168,6 +2206,8 @@ public partial class SidebarWindow : Window
             UpdatedAt = DateTime.Now,
         });
 
+        // 与真实链路一致：只有「这次是提示把面板拉出来的」才在超时后自动收回
+        _autoPromptExpandedByMe = !_expanded;
         if (!_expanded)
         {
             Expand(animate: false);

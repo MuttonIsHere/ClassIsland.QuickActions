@@ -1038,8 +1038,15 @@ internal sealed class HarnessApp : Application
             // ── v2.1.0 自检：上课自动提示 + 5 秒倒计时自动收起 ──
             DispatcherTimer.RunOnce(() =>
             {
+                // 先收起，验证「自动滑出 → 5 秒无操作 → 自动收回」的完整主路径
+                sidebar.Collapse(animate: false);
+            }, TimeSpan.FromMilliseconds(6000));
+
+            DispatcherTimer.RunOnce(() =>
+            {
                 sidebar.PreviewAutoPrompt("光的折射", 12, 24, 5);
-            }, TimeSpan.FromMilliseconds(6100));
+                HarnessLog.Write("auto prompt triggered: expanded=" + sidebar.IsExpanded);
+            }, TimeSpan.FromMilliseconds(6200));
 
             DispatcherTimer.RunOnce(() =>
             {
