@@ -39,6 +39,22 @@ public sealed class LessonHookService : IDisposable
         }
     }
 
+    /// <summary>是否正处「上课中」。用字符串比较，避免把宿主枚举类型暴露给无宿主环境（自检）。</summary>
+    public bool IsOnClass
+    {
+        get
+        {
+            try
+            {
+                return _lessons?.CurrentState.ToString() == "OnClass";
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
     /// <summary>当前科目名（反射读，避免绑定具体类型成员，兼容不同版本）。</summary>
     public string CurrentSubjectName
     {

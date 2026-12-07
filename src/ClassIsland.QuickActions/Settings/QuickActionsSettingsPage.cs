@@ -79,6 +79,8 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
     private CheckBox? _clearPasswordCheck;
     private TextBox? _lockHotkeyBox;
     private NumericUpDown? _lockAutoUnlockBox;
+    private CheckBox? _autoPromptCheck;
+    private NumericUpDown? _autoPromptSecondsBox;
 
     // AI
     private ComboBox? _aiPresetBox;
@@ -405,6 +407,17 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         _moduleSpotlightCheck = new CheckBox { Content = "聚光灯（全屏遮罩 + 羽化高亮圆）" };
         _moduleTimerCheck = new CheckBox { Content = "快捷倒计时（5 / 10 / 15 分钟）" };
         _moduleScreenshotCheck = new CheckBox { Content = "一键截屏（保存 + 复制到剪贴板）" };
+
+        _autoPromptCheck = new CheckBox
+        {
+            Content = "上课检测到课件有「上次进度」时，自动滑出侧边栏提示续播",
+        };
+        panel.Children.Add(Field("课件自动提示", _autoPromptCheck,
+            "只在「上课中 + 课件在屏 + 有进度记录」时触发；滑出不抢 PPT 焦点。"));
+
+        _autoPromptSecondsBox = Numeric("5 – 30", 5, 30, 1);
+        panel.Children.Add(Field("提示停留时间（秒）", _autoPromptSecondsBox,
+            "这 N 秒内老师没碰面板就自动收起；一旦点了面板/进了画笔模式，倒计时立刻作废。"));
 
         panel.Children.Add(Field("启用的工具", StackWith(
                 _moduleWhiteboardCheck, _moduleSlideCheck, _moduleSpotlightCheck,
@@ -800,6 +813,11 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         settings.EnableSpotlight = _moduleSpotlightCheck?.IsChecked ?? settings.EnableSpotlight;
         settings.EnableTimer = _moduleTimerCheck?.IsChecked ?? settings.EnableTimer;
         settings.EnableScreenshot = _moduleScreenshotCheck?.IsChecked ?? settings.EnableScreenshot;
+        settings.EnableSlideAutoPrompt = _autoPromptCheck?.IsChecked ?? settings.EnableSlideAutoPrompt;
+        if (_autoPromptSecondsBox?.Value is { } promptSeconds)
+        {
+            settings.SlidePromptSeconds = (int)promptSeconds;
+        }
 
         settings.LockAutoUnlockSeconds = (int)(_lockAutoUnlockBox?.Value ?? settings.LockAutoUnlockSeconds);
         settings.LockHotkey = (_lockHotkeyBox?.Text ?? settings.LockHotkey).Trim();
@@ -877,6 +895,8 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         if (_moduleSpotlightCheck is not null) _moduleSpotlightCheck.IsChecked = _settings.EnableSpotlight;
         if (_moduleTimerCheck is not null) _moduleTimerCheck.IsChecked = _settings.EnableTimer;
         if (_moduleScreenshotCheck is not null) _moduleScreenshotCheck.IsChecked = _settings.EnableScreenshot;
+        if (_autoPromptCheck is not null) _autoPromptCheck.IsChecked = _settings.EnableSlideAutoPrompt;
+        if (_autoPromptSecondsBox is not null) _autoPromptSecondsBox.Value = _settings.SlidePromptSeconds;
 
         if (_lockAutoUnlockBox is not null) _lockAutoUnlockBox.Value = _settings.LockAutoUnlockSeconds;
         if (_lockHotkeyBox is not null) _lockHotkeyBox.Text = _settings.LockHotkey;

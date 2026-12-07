@@ -85,6 +85,12 @@ public sealed class QuickActionsSettings
     /// <summary>歌词与歌名的字重：light / normal / medium / semibold。</summary>
     public string FontWeightChoice { get; set; } = "normal";
 
+    /// <summary>上课时检测到课件有上次进度，自动滑出侧边栏提示续播。</summary>
+    public bool EnableSlideAutoPrompt { get; set; } = true;
+
+    /// <summary>自动提示停留秒数（5–30），超时无操作自动收起。</summary>
+    public int SlidePromptSeconds { get; set; } = 10;
+
     /// <summary>歌词区是否收起（只留当前句）。</summary>
     public bool LyricsCollapsed { get; set; }
 
@@ -205,6 +211,8 @@ public sealed class QuickActionsSettings
             _ => "harmonyos",
         };
         CustomFontFamily = (CustomFontFamily ?? string.Empty).Trim();
+
+        SlidePromptSeconds = Math.Clamp(SlidePromptSeconds, 5, 30);
 
         FontWeightChoice = (FontWeightChoice ?? string.Empty).Trim().ToLowerInvariant() switch
         {

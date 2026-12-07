@@ -234,9 +234,43 @@
           <Border Grid.Row="1" Height="1" Background="#1AFFFFFF" Margin="0,0,0,10" />
 
           <!-- 四个折叠分区（滚动；滚动条整条隐藏，避免撕裂玻璃质感） -->
-          <ScrollViewer x:Name="GroupScroll" Grid.Row="2"
-                        VerticalScrollBarVisibility="Hidden"
-                        HorizontalScrollBarVisibility="Disabled">
+          <!-- 上课自动提示卡固定在滚动区上方：绝不能塞进 GroupStack，
+               因为 ApplyModuleOrder 会 Children.Clear() 重排四个分区，把它一起清掉。 -->
+          <Grid Grid.Row="2" RowDefinitions="Auto,*">
+      <!-- 上课自动提示：检测到课件上次进度（v2.1.0 被动唤起，N 秒无操作自动收起） -->
+      <Border x:Name="SlideAutoPromptCard" Grid.Row="0" Margin="0,0,0,8" IsVisible="False"
+                  Background="#1FFFD66B" BorderBrush="#66FFD66B" BorderThickness="1"
+                  CornerRadius="12" Padding="11,9">
+            <StackPanel Spacing="7">
+              <StackPanel Spacing="2">
+                <TextBlock x:Name="SlideAutoPromptTitle" Text="检测到上次进度：第 3 页"
+                           FontSize="11.5" FontWeight="Medium" Foreground="#FFEFC8" TextWrapping="Wrap" />
+                <TextBlock x:Name="SlideAutoPromptName" Text="" FontSize="9.5"
+                           Foreground="#C9B48A" Opacity="0.85"
+                           TextTrimming="CharacterEllipsis" MaxLines="1" />
+              </StackPanel>
+              <Grid ColumnDefinitions="*,8,Auto">
+                <Border Grid.Column="0" x:Name="SlideAutoResumeButton" Height="28" CornerRadius="8"
+                        Background="#33FFD66B" Cursor="Hand"
+                        PointerPressed="OnSlideAutoResumePressed">
+                  <TextBlock Text="继续放映" FontSize="10.5" Foreground="#FFEFC8"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <Border Grid.Column="2" x:Name="SlideAutoDismissButton" Height="28" Padding="10,0"
+                        CornerRadius="8" Background="#14FFFFFF" Cursor="Hand"
+                        PointerPressed="OnSlideAutoDismissPressed">
+                  <TextBlock Text="忽略" FontSize="10.5" Foreground="#C9B48A"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+              </Grid>
+              <TextBlock x:Name="SlideAutoPromptHint" Text="10 秒后自动收起"
+                         FontSize="8.5" Foreground="#9E8E6E" Opacity="0.8" />
+            </StackPanel>
+          </Border>
+
+            <ScrollViewer x:Name="GroupScroll" Grid.Row="1"
+                          VerticalScrollBarVisibility="Hidden"
+                          HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="GroupStack" Spacing="8">
 
               <!-- 🎵 媒体与控制 -->
@@ -547,8 +581,9 @@
                 </StackPanel>
               </Border>
 
-            </StackPanel>
-          </ScrollViewer>
+              </StackPanel>
+            </ScrollViewer>
+          </Grid>
 
           <StackPanel Grid.Row="3" Spacing="2" Margin="2,6,0,0">
             <!-- AI 每日寄语（开启且拿到内容才显示） -->
@@ -577,7 +612,7 @@
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v2.0.1" FontSize="9" LetterSpacing="0.5"
+            <TextBlock Grid.Column="2" Text="v2.1.0" FontSize="9" LetterSpacing="0.5"
                        Foreground="#41586C" Opacity="0.85" VerticalAlignment="Center" />
           </Grid>
         </Grid>

@@ -1035,11 +1035,31 @@ internal sealed class HarnessApp : Application
                 HarnessLog.Write("ktv single-line frame saved");
             }, TimeSpan.FromMilliseconds(5350));
 
+            // ── v2.1.0 自检：上课自动提示 + 5 秒倒计时自动收起 ──
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.PreviewAutoPrompt("光的折射", 12, 24, 5);
+            }, TimeSpan.FromMilliseconds(6100));
+
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.SaveShot(
+                    @"C://Users//36896//WorkBuddy//2026-12-04-22-18-25//QuickActions//artifacts//auto-prompt-card.png");
+                HarnessLog.Write("auto prompt card saved");
+            }, TimeSpan.FromMilliseconds(6700));
+
+            DispatcherTimer.RunOnce(() =>
+            {
+                sidebar.SaveShot(
+                    @"C://Users//36896//WorkBuddy//2026-12-04-22-18-25//QuickActions//artifacts//auto-prompt-collapsed.png");
+                HarnessLog.Write("auto prompt timeout frame saved: expanded=" + sidebar.IsExpanded);
+            }, TimeSpan.FromMilliseconds(12400));
+
             DispatcherTimer.RunOnce(() =>
             {
                 HarnessLog.Write("media card preview ready");
                 ShutdownApp();
-            }, TimeSpan.FromMilliseconds(options.ShowWhiteboardMs > 0 ? options.ShowWhiteboardMs : 9000));
+            }, TimeSpan.FromMilliseconds(Math.Max(9000, options.HoldMediaMs)));
         }
 
         if (options.ShowTimer)

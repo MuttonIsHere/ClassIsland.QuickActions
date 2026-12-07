@@ -80,6 +80,14 @@ public partial class SidebarWindow : Window
     private double _ktvTextWidth;
     private string _fontFamilyName = "Microsoft YaHei UI";
     private string _lastLyricCurrent = string.Empty;
+
+    // v2.1.0：上课检测到课件进度 → 自动滑出，N 秒无操作自动收起。
+    // 只用一个 DispatcherTimer，启动前必 Stop，杜绝多定时器叠在一起把面板抽来抽去。
+    private readonly DispatcherTimer _autoPromptTimer;
+    private int _autoPromptRemain;
+    private bool _autoPromptActive;
+    private bool _autoPromptInteracted;
+    private DateTime _lastManualCollapseUtc = DateTime.MinValue;
     private int _lyricVisualLines = 1;
     private double _ktvRatioApplied = -1;
     private DateTime _ktvLastTick = DateTime.UtcNow;
@@ -150,7 +158,11 @@ public partial class SidebarWindow : Window
         if (_slides is not null)
         {
             // 监听在后台线程轮询，这里统一编组回 UI 线程。
-            _slides.Changed += () => Dispatcher.UIThread.Post(UpdateSlideCard);
+            _slides.Changed += () => Dispatcher.UIThread.Post(() =>
+            {
+                UpdateSlideCard();
+                TryAutoPrompt();
+            });
         }
 
         if (_media is not null)
@@ -162,7 +174,16 @@ public partial class SidebarWindow : Window
         if (_whiteboard is not null)
         {
             // 白板内部退出（红叉 / 双 Esc）也会触发，按钮文字立刻变回「白板批注」。
-            _whiteboard.PenModeChanged += () => Dispatcher.UIThread.Post(UpdateWhiteboardAction);
+            _whiteboard.PenModeChanged += () => Dispatcher.UIThread.Post(() =>
+            {
+                UpdateWhiteboardAction();
+                if (_whiteboard.IsPenMode)
+                {
+                    // 进画笔模式 → 取消倒计时，别在老师写字时把面板抽走
+                    CancelAutoPrompt();
+                    HideSlideAutoPrompt();
+                }
+            });
         }
 
         if (_lessonHook is not null)
@@ -212,6 +233,9 @@ public partial class SidebarWindow : Window
 
         _marqueeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         _marqueeTimer.Tick += (_, _) => OnMarqueeTick();
+
+        _autoPromptTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _autoPromptTimer.Tick += OnAutoPromptTick;
 
         // 跑马灯的平移变换在代码里挂：XAML 里给 Transform 命名不会生成字段。
         MediaTitleText.RenderTransform = _titleShift;
@@ -365,6 +389,11 @@ public partial class SidebarWindow : Window
         {
             return;
         }
+
+        // 手动/超时收起都取消倒计时，并记录时间（8 秒内不再自动弹）
+        _lastManualCollapseUtc = DateTime.UtcNow;
+        CancelAutoPrompt();
+        HideSlideAutoPrompt();
 
         _expanded = false;
         UninstallOutsideClickHook();
@@ -714,6 +743,16 @@ public partial class SidebarWindow : Window
 
     /// <summary>点窗口内、面板外的透明区域（投影留白）也收回。</summary>
     private void OnRootPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        // 老师在面板里动手了 → 倒计时作废，面板保持展开
+        if (_autoPromptActive)
+        {
+            CancelAutoPrompt();
+            SlideAutoPromptHint.Text = "已保留（你正在操作）";
+        }
+    }
+
+    private void OnRootPointerPressedUnused(object? sender, PointerPressedEventArgs e)
     {
         var point = e.GetPosition(PanelRoot);
         var inside = point.X >= 0 && point.Y >= 0
@@ -1081,6 +1120,148 @@ public partial class SidebarWindow : Window
             : settings.CustomFontFamily,
         _ => "avares://ClassIsland.QuickActions/Assets/Fonts#HarmonyOS Sans SC, Microsoft YaHei UI",
     };
+
+    // ══ v2.1.0：上课自动提示 + 倒计时收回 ═══════════════════════════════════
+
+    /// <summary>
+    /// 触发条件（全部满足）：上课中 + 课件在屏 + 有「上次停在第 X 页」+ 不在画笔模式。
+    /// 面板收起时自动滑出；已经展开则只显示卡片、不启动倒计时（老师正在看）。
+    /// </summary>
+    private void TryAutoPrompt()
+    {
+        if (!_settings.EnableSlideAutoPrompt || _autoPromptActive)
+        {
+            return;
+        }
+
+        if (_whiteboard?.IsPenMode == true)
+        {
+            return;
+        }
+
+        // 没有 lessonHook（例如自检实例）时不卡上课状态，方便预览。
+        if (_lessonHook is not null && !_lessonHook.IsOnClass)
+        {
+            return;
+        }
+
+        var snapshot = _slides?.Snapshot;
+        var record = _slides?.Record;
+        if (snapshot is null || record is null || record.LastPage <= 0)
+        {
+            return;
+        }
+
+        // 刚被用户手动收起就别立刻抢回来（8 秒冷却）
+        if ((DateTime.UtcNow - _lastManualCollapseUtc).TotalSeconds < 8)
+        {
+            return;
+        }
+
+        ShowSlideAutoPrompt(record);
+
+        if (_expanded)
+        {
+            return;
+        }
+
+        Expand(animate: true);
+        StartAutoPromptCountdown();
+    }
+
+    private void ShowSlideAutoPrompt(Slides.SlideRecord record)
+    {
+        SlideAutoPromptTitle.Text = $"检测到上次进度：第 {record.LastPage} 页";
+        var total = record.TotalPages > 0 ? $" / 共 {record.TotalPages} 页" : string.Empty;
+        SlideAutoPromptName.Text = string.IsNullOrWhiteSpace(record.Name)
+            ? "上课中，要接着上次讲吗？"
+            : $"《{record.Name}》{total}";
+        SlideAutoPromptCard.IsVisible = true;
+    }
+
+    private void HideSlideAutoPrompt() => SlideAutoPromptCard.IsVisible = false;
+
+    private void StartAutoPromptCountdown()
+    {
+        _autoPromptActive = true;
+        _autoPromptInteracted = false;
+        _autoPromptRemain = Math.Clamp(_settings.SlidePromptSeconds, 5, 30);
+
+        UpdateAutoPromptHint();
+
+        // 单实例：先 Stop 再 Start，避免多次触发叠出多个倒计时。
+        _autoPromptTimer.Stop();
+        _autoPromptTimer.Start();
+    }
+
+    private void UpdateAutoPromptHint()
+    {
+        SlideAutoPromptHint.Text = _autoPromptRemain > 0
+            ? $"{_autoPromptRemain} 秒后自动收起（点任意处即保留）"
+            : "已超时，自动收起";
+    }
+
+    private void OnAutoPromptTick(object? sender, EventArgs e)
+    {
+        if (!_autoPromptActive)
+        {
+            _autoPromptTimer.Stop();
+            return;
+        }
+
+        _autoPromptRemain--;
+        if (_autoPromptRemain > 0)
+        {
+            UpdateAutoPromptHint();
+            return;
+        }
+
+        _autoPromptTimer.Stop();
+        _autoPromptActive = false;
+        HideSlideAutoPrompt();
+
+        // 老师已经动过面板 → 不收回（交互即视为「我要用」）
+        if (!_autoPromptInteracted && _expanded)
+        {
+            PluginLog.Info("自动提示：停留超时，侧边栏自动收回");
+            Collapse(animate: true);
+        }
+    }
+
+    private void CancelAutoPrompt()
+    {
+        _autoPromptTimer.Stop();
+        _autoPromptActive = false;
+        _autoPromptInteracted = true;
+    }
+
+    private void OnSlideAutoResumePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        CancelAutoPrompt();
+        HideSlideAutoPrompt();
+
+        var message = _slides?.Resume() ?? "当前没有可续播的课件";
+        StatusText.Text = message;
+    }
+
+    private void OnSlideAutoDismissPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        CancelAutoPrompt();
+        HideSlideAutoPrompt();
+        StatusText.Text = "已忽略本次续播提示";
+    }
 
     /// <summary>
     /// 歌词换行动画：整组歌词先淡到 45% 并下沉 10px，下一帧再回到目标值，
@@ -1970,6 +2151,29 @@ public partial class SidebarWindow : Window
             _lastLyricCurrent = current;
             PlayLyricsTransition();
         }
+    }
+
+    /// <summary>
+    /// 自检/截图用：直接触发一次「上课自动提示」并启动倒计时。
+    /// 与真实链路共用同一套 ShowSlideAutoPrompt + StartAutoPromptCountdown。
+    /// </summary>
+    public void PreviewAutoPrompt(string name, int page, int total, int seconds)
+    {
+        _settings.SlidePromptSeconds = Math.Clamp(seconds, 5, 30);
+        ShowSlideAutoPrompt(new Slides.SlideRecord
+        {
+            Name = name,
+            LastPage = page,
+            TotalPages = total,
+            UpdatedAt = DateTime.Now,
+        });
+
+        if (!_expanded)
+        {
+            Expand(animate: false);
+        }
+
+        StartAutoPromptCountdown();
     }
 
     /// <summary>自检/截图用：填入 AI 每日寄语。</summary>
