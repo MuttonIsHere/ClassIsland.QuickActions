@@ -25,6 +25,7 @@ public sealed class SlideMonitor : IDisposable
     private int _busy;
     private string _lastRememberedKey = string.Empty;
     private int _tickCount;
+    private DateTime _lastDiagnosticUtc = DateTime.MinValue;
 
     public SlideMonitor(SlideLedger ledger, int intervalMs = 2000)
     {
@@ -85,23 +86,23 @@ public sealed class SlideMonitor : IDisposable
             if (suite.Kind == SuiteKind.Seewo)
             {
                 // 希沃白板没有公开的页码接口（ClassSlideSync 走的是它自家的 MCP 桥）。
-                Publish(null, null, "希沃白板：暂不支持页码续播");
+                // 但至少要认出来并说清楚是哪个进程，别让老师以为插件没工作。
+                Publish(null, null,
+                    $"希沃白板（{suite.ProcessName}.exe）：没有公开的页码接口，暂不支持续播");
+                LogDiagnostic(suite, "Seewo 不支持");
                 return;
             }
 
-            if (suite.Kind == SuiteKind.Wps)
-            {
-                // WPS 演示的 COM 放映接口（SlideShowWindows / View.CurrentShowPosition）不完整，
-                // 原插件 ClassSlideSync 在 WPS 上同样读不到页数。这里明确降级，绝不假装能读、
-                // 更不误报「上次停在第 1 页」误导老师。
-                Publish(null, null, "WPS 演示：暂不支持页码续播");
-                return;
-            }
+            // v2.0.1：WPS 不再直接降级。以前这里直接 return「暂不支持」，
+            // 导致用 wpp.exe 讲课的老师永远看不到页码——现在照常走 COM，
+            // 读不到再由下面给出具体原因（Bridge 里也加了 ActivePresentation 兜底）。
 
             var snapshot = _bridge.TrySnapshot(out var error);
             if (snapshot is null)
             {
-                Publish(null, null, string.IsNullOrWhiteSpace(error) ? "暂不支持当前课件" : error);
+                var reason = string.IsNullOrWhiteSpace(error) ? "暂不支持当前课件" : error;
+                Publish(null, null, $"{suite.DisplayName}：{reason}");
+                LogDiagnostic(suite, reason);
                 return;
             }
 
@@ -112,6 +113,8 @@ public sealed class SlideMonitor : IDisposable
 
             var record = _ledger.Find(snapshot.FilePath, snapshot.FileName);
             Publish(snapshot, record, BuildStatus(snapshot, record));
+            LogDiagnostic(suite,
+                $"page={snapshot.CurrentPage}/{snapshot.TotalPages} showing={snapshot.Showing} file={snapshot.FileName}");
         }
         catch (Exception ex)
         {
@@ -123,6 +126,20 @@ public sealed class SlideMonitor : IDisposable
         {
             Interlocked.Exchange(ref _busy, 0);
         }
+    }
+
+    /// <summary>课件链路诊断：每 30 秒最多写一条，包含进程名 / 窗口类名 / 结果。</summary>
+    private void LogDiagnostic(SuiteOnScreen suite, string result)
+    {
+        var now = DateTime.UtcNow;
+        if ((now - _lastDiagnosticUtc).TotalSeconds < 30)
+        {
+            return;
+        }
+
+        _lastDiagnosticUtc = now;
+        PluginLog.Info($"课件诊断：suite={suite.Kind} proc={suite.ProcessName} " +
+                       $"class={suite.WindowClass} title={suite.WindowTitle} → {result}");
     }
 
     private void RememberIfChanged(SlideSnapshot snapshot)

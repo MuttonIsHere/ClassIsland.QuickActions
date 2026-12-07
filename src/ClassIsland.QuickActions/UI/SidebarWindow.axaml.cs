@@ -181,6 +181,13 @@ public partial class SidebarWindow : Window
             _ai.QuoteChanged += () => Dispatcher.UIThread.Post(UpdateAiQuote);
         }
 
+        if (_ecosystem is not null)
+        {
+            // v2.0.1：联动数据由 FileSystemWatcher / 10 秒轮询驱动，
+            // 兄弟插件改完文件立刻回到 UI 线程刷新（不再只在展开时读一次）。
+            _ecosystem.Changed += () => Dispatcher.UIThread.Post(UpdateEcosystemUi);
+        }
+
         InitializeComponent();
 
         BuildActions();

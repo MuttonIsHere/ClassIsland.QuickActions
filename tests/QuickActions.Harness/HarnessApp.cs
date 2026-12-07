@@ -652,6 +652,105 @@ internal sealed class HarnessApp : Application
         _ => "读不到",
     };
 
+    // ══ 联动热更新自检：注入修改后的 JSON，验证 10 秒内自动刷新 ═════════════
+    private static void RunEcosystemSelfTest()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "qa-eco-" + Guid.NewGuid().ToString("N")[..6]);
+        var plugins = Path.Combine(root, "Plugins");
+        var birthdayDir = Path.Combine(plugins, "mutton.birthdayplus");
+        var qqDir = Path.Combine(plugins, "qq.classsync");
+        var myDir = Path.Combine(plugins, "quickactions.sidebar");
+
+        Directory.CreateDirectory(birthdayDir);
+        Directory.CreateDirectory(qqDir);
+        Directory.CreateDirectory(myDir);
+
+        var birthdayPath = Path.Combine(birthdayDir, "birthday.json");
+        var patchPath = Path.Combine(qqDir, "TempPatches.json");
+
+        var future3 = DateTime.Today.AddDays(3).ToString("MM-dd");
+        var future1 = DateTime.Today.AddDays(1).ToString("MM-dd");
+
+        File.WriteAllText(birthdayPath,
+            "{\"Students\":[{\"Name\":\"张三\",\"Birthday\":\"" + future3 + "\",\"IsLunar\":false}]}",
+            new System.Text.UTF8Encoding(false));
+
+        File.WriteAllText(patchPath,
+            "{\"Records\":[{\"Date\":\"" + DateTime.Today.ToString("yyyy-MM-dd") +
+            "\",\"Lesson\":3,\"OriginalSubjectName\":\"语文\",\"NewSubjectName\":\"数学\",\"CreatedAt\":\"" +
+            DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss") + "\"}]}",
+            new System.Text.UTF8Encoding(false));
+
+        using var eco = new ClassIsland.QuickActions.Services.EcosystemService(myDir);
+        var events = 0;
+        eco.Changed += () => Interlocked.Increment(ref events);
+
+        HarnessLog.Write($"ECO-0 初始：{eco.Diagnostics}");
+
+        var ok0 = eco.NextBirthday?.Name == "张三" && eco.LatestPatch?.Lesson == 3;
+        HarnessLog.Write($"ECO-1 初始读取：name={eco.NextBirthday?.Name} days={eco.NextBirthday?.DaysLeft} " +
+                         $"patchLesson={eco.LatestPatch?.Lesson} → {(ok0 ? "PASS" : "FAIL")}");
+
+        // 模拟老师在 BirthdayPlus 里把生日改了（写临时文件再替换，和真实插件的原子写一致）
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        File.WriteAllText(birthdayPath + ".tmp",
+            "{\"Students\":[{\"Name\":\"李四\",\"Birthday\":\"" + future1 + "\",\"IsLunar\":false}]}",
+            new System.Text.UTF8Encoding(false));
+        File.Move(birthdayPath + ".tmp", birthdayPath, overwrite: true);
+
+        var refreshed = false;
+        while (watch.ElapsedMilliseconds < 4000)
+        {
+            if (eco.NextBirthday?.Name == "李四")
+            {
+                refreshed = true;
+                break;
+            }
+
+            Thread.Sleep(100);
+        }
+
+        HarnessLog.Write($"ECO-2 改生日后 {watch.ElapsedMilliseconds}ms：name={eco.NextBirthday?.Name} " +
+                         $"days={eco.NextBirthday?.DaysLeft} events={events} → {(refreshed ? "PASS" : "FAIL")}");
+
+        // 再改调课记录（第 3 节 → 第 5 节）
+        File.WriteAllText(patchPath,
+            "{\"Records\":[{\"Date\":\"" + DateTime.Today.ToString("yyyy-MM-dd") +
+            "\",\"Lesson\":5,\"OriginalSubjectName\":\"体育\",\"NewSubjectName\":\"英语\",\"CreatedAt\":\"" +
+            DateTime.Now.AddSeconds(2).ToString("yyyy-MM-ddTHH:mm:ss") + "\"}]}",
+            new System.Text.UTF8Encoding(false));
+
+        var patchWatch = System.Diagnostics.Stopwatch.StartNew();
+        var patchOk = false;
+        while (patchWatch.ElapsedMilliseconds < 4000)
+        {
+            if (eco.LatestPatch?.Lesson == 5)
+            {
+                patchOk = true;
+                break;
+            }
+
+            Thread.Sleep(100);
+        }
+
+        HarnessLog.Write($"ECO-3 改调课后 {patchWatch.ElapsedMilliseconds}ms：lesson={eco.LatestPatch?.Lesson} " +
+                         $"events={events} → {(patchOk ? "PASS" : "FAIL")}");
+
+        HarnessLog.Write($"ECO-4 最终诊断：{eco.Diagnostics}");
+        HarnessLog.Write($"ECO-RESULT {(ok0 && refreshed && patchOk ? "ALL_PASS" : "HAS_FAIL")}");
+
+        try
+        {
+            Directory.Delete(root, recursive: true);
+        }
+        catch
+        {
+            // 清理失败无所谓
+        }
+
+        Dispatcher.UIThread.Post(ShutdownApp);
+    }
+
     private static void ShutdownApp()
         => (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown(0);
 
@@ -667,6 +766,13 @@ internal sealed class HarnessApp : Application
 
         PluginLog.Init(configFolder);
         PluginLog.Info($"== Harness 启动 == edge={options.Edge} expanded={options.StartExpanded}");
+
+        if (options.SelfTestEcosystem)
+        {
+            Task.Run(() => RunEcosystemSelfTest());
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
 
         if (options.SelfTestSlide)
         {
