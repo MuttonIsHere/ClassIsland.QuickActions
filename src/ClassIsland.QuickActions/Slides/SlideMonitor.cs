@@ -26,6 +26,7 @@ public sealed class SlideMonitor : IDisposable
     private string _lastRememberedKey = string.Empty;
     private int _tickCount;
     private DateTime _lastDiagnosticUtc = DateTime.MinValue;
+    private DateTime _lastNoWindowLogUtc = DateTime.MinValue;
 
     public SlideMonitor(SlideLedger ledger, int intervalMs = 2000)
     {
@@ -79,7 +80,8 @@ public sealed class SlideMonitor : IDisposable
 
             if (suite.Kind == SuiteKind.None)
             {
-                Publish(null, null, "没有检测到课件");
+                Publish(null, null, "未找到 PowerPoint / WPS 窗口");
+                LogNoWindow();
                 return;
             }
 
@@ -126,6 +128,20 @@ public sealed class SlideMonitor : IDisposable
         {
             Interlocked.Exchange(ref _busy, 0);
         }
+    }
+
+    /// <summary>没有任何演示窗口时的日志（每 30 秒最多一条，避免刷屏）。</summary>
+    private void LogNoWindow()
+    {
+        var now = DateTime.UtcNow;
+        if ((now - _lastNoWindowLogUtc).TotalSeconds < 30)
+        {
+            return;
+        }
+
+        _lastNoWindowLogUtc = now;
+        PluginLog.Info("课件诊断：未找到 PowerPoint / WPS 窗口" +
+                       "（EnumWindows 未命中 powerpnt / pptview / wpp / kwpp / easinote 等进程或窗口类）");
     }
 
     /// <summary>课件链路诊断：每 30 秒最多写一条，包含进程名 / 窗口类名 / 结果。</summary>

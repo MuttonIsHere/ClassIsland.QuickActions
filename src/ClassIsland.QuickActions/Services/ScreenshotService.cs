@@ -101,7 +101,8 @@ public sealed class ScreenshotService
     {
         var folder = ResolveFolder();
         Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, $"截图_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+        // 精确到毫秒：连点两下截图不会互相覆盖（原来只到秒，第二张直接把第一张顶掉）
+        var path = Path.Combine(folder, $"截图_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
 
         var stride = width * 4;
         var raw = new byte[height * (stride + 1)];

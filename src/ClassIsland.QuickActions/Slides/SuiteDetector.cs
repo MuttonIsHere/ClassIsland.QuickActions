@@ -1,10 +1,15 @@
 // ─── 演示软件探测（不碰 COM 的廉价判据）──────────────────────────────────
-// 只做一件事：屏幕上有没有 PowerPoint / WPS / 希沃 的可见窗口。
-// 用窗口 → 进程名，成本是微秒级，可以每 2 秒跑一次而不心疼；
-// 只有确认"有演示软件在跑"时，上层才会去碰 COM（读页码那一步很贵，还可能卡）。
 //
-// 故意不去区分"放映窗口"还是"编辑窗口"：MS Office 的放映窗口类名在不同版本里不一样，
-// 靠进程名判断更稳；真正的放映状态由 COM 的 SlideShowWindows.Count 决定。
+// v2.1.2 按原作者 kkt446 的 ClassSlideSync 源码对齐（Core/PptBridge.cs）：
+//   · PowerPoint 主窗口类名 `PPTFrameClass`，放映窗口 `screenClass`；
+//   · WPS 演示主窗口类名 **`PP12FrameClass`**，而且 2026-10-15 实测它挂在 **wps.exe** 上——
+//     `wpp.exe` 只是后台引擎/OLE 服务，它的顶层窗口一个都不可见；
+//   · 所以判据必须是「窗口类名 + 进程名」，不能只按进程名：
+//     否则 `wpscloudsvr.exe` / `wpsoffice.exe` / `ksolaunch.exe` 这些开机常驻的家伙
+//     会被误认成「老师在演示」，卡片永远关不掉；
+//   · 进程名白名单**故意只有** POWERPNT / wpp 两个（其余 WPS 常驻进程排除）。
+//
+// 希沃白板：真实进程 EasiNote.exe / EasiNote5.exe，类名含 EasiNote；无公开页码接口。
 
 using System;
 using System.Collections.Generic;
@@ -22,17 +27,34 @@ public enum SuiteKind
     Seewo,
 }
 
-public sealed record SuiteOnScreen(SuiteKind Kind, string DisplayName, string ProcessName);
+/// <summary>屏幕上发现的演示软件（带诊断字段）。</summary>
+public sealed record SuiteOnScreen(
+    SuiteKind Kind,
+    string DisplayName,
+    string ProcessName,
+    string WindowClass = "",
+    string WindowTitle = "");
 
 public static class SuiteDetector
 {
     private static readonly Dictionary<uint, string> ProcessNameCache = new();
 
-    /// <summary>屏幕上是否有演示软件窗口。没有返回 None。</summary>
+    /// <summary>PowerPoint 主窗口 / 放映窗口。</summary>
+    private static readonly string[] PowerPointClasses = { "pptframeclass", "screenclass", "pp11frameclass" };
+
+    /// <summary>WPS 演示主窗口 / 放映窗口（Qt 版可能同时出现 Qt5QWindowIcon）。</summary>
+    private static readonly string[] WpsClasses = { "pp12frameclass", "kwpp", "wppshow" };
+
+    /// <summary>希沃白板窗口类名。</summary>
+    private static readonly string[] SeewoClasses = { "easinote", "seewo" };
+
+    /// <summary>屏幕上是否有演示软件窗口。没有返回 Kind=None。</summary>
     public static SuiteOnScreen Detect()
     {
         SuiteKind best = SuiteKind.None;
-        string bestProcess = string.Empty;
+        var bestProcess = string.Empty;
+        var bestClass = string.Empty;
+        var bestTitle = string.Empty;
 
         try
         {
@@ -49,13 +71,11 @@ public static class SuiteDetector
                     return true;
                 }
 
-                var name = GetProcessName(pid);
-                if (string.IsNullOrEmpty(name))
-                {
-                    return true;
-                }
+                var process = GetProcessName(pid);
+                var className = GetClassName(hWnd);
+                var title = NativeMethods.GetWindowTitle(hWnd);
 
-                var kind = Classify(name);
+                var kind = Classify(process, className, title);
                 if (kind == SuiteKind.None)
                 {
                     return true;
@@ -65,7 +85,9 @@ public static class SuiteDetector
                 if (kind < best || best == SuiteKind.None)
                 {
                     best = kind;
-                    bestProcess = name;
+                    bestProcess = process;
+                    bestClass = className;
+                    bestTitle = title;
                 }
 
                 return true;
@@ -78,31 +100,68 @@ public static class SuiteDetector
 
         return best switch
         {
-            SuiteKind.PowerPoint => new SuiteOnScreen(best, "PowerPoint", bestProcess),
-            SuiteKind.Wps => new SuiteOnScreen(best, "WPS 演示", bestProcess),
-            SuiteKind.Seewo => new SuiteOnScreen(best, "希沃白板", bestProcess),
+            SuiteKind.PowerPoint => new SuiteOnScreen(best, "PowerPoint", bestProcess, bestClass, bestTitle),
+            SuiteKind.Wps => new SuiteOnScreen(best, "WPS 演示", bestProcess, bestClass, bestTitle),
+            SuiteKind.Seewo => new SuiteOnScreen(best, "希沃白板", bestProcess, bestClass, bestTitle),
             _ => new SuiteOnScreen(SuiteKind.None, string.Empty, string.Empty),
         };
     }
 
-    private static SuiteKind Classify(string processName)
+    /// <summary>类名优先，进程名兜底（并且排除 WPS 常驻进程）。</summary>
+    private static SuiteKind Classify(string processName, string className, string title)
     {
-        var n = processName.ToLowerInvariant();
+        var p = (processName ?? string.Empty).ToLowerInvariant();
+        var c = (className ?? string.Empty).ToLowerInvariant();
 
-        if (n is "powerpnt")
+        foreach (var token in PowerPointClasses)
+        {
+            if (c.Contains(token, StringComparison.Ordinal))
+            {
+                return SuiteKind.PowerPoint;
+            }
+        }
+
+        foreach (var token in WpsClasses)
+        {
+            if (c.Contains(token, StringComparison.Ordinal))
+            {
+                return SuiteKind.Wps;
+            }
+        }
+
+        foreach (var token in SeewoClasses)
+        {
+            if (c.Contains(token, StringComparison.Ordinal))
+            {
+                return SuiteKind.Seewo;
+            }
+        }
+
+        // 进程名兜底：只认 POWERPNT 与 wpp（wps.exe 有窗口时上面已按类名命中）
+        if (p.Equals("powerpnt", StringComparison.Ordinal) || p.Equals("pptview", StringComparison.Ordinal))
         {
             return SuiteKind.PowerPoint;
         }
 
-        // WPS 演示的进程名是 wpp；wps 是文字/表格那一套，只有窗口标题才看得出是不是演示
-        if (n is "wpp" or "wps")
+        if (p.Equals("wpp", StringComparison.Ordinal) || p.Equals("kwpp", StringComparison.Ordinal))
         {
             return SuiteKind.Wps;
         }
 
-        if (n.Contains("seewo") || n.Contains("eesld") || n.Contains("hiwhiteboard"))
+        if (p.StartsWith("easinote", StringComparison.Ordinal)
+            || p.Equals("easiclass", StringComparison.Ordinal)
+            || p.Equals("eesld", StringComparison.Ordinal))
         {
             return SuiteKind.Seewo;
+        }
+
+        // Qt 版 WPS 的文档窗口：类名很通用，必须同时是「演示软件自己的进程」+ 标题像课件
+        if (c.Contains("qt5qwindowicon", StringComparison.Ordinal)
+            && (p.Equals("wps", StringComparison.Ordinal) || p.Equals("wpp", StringComparison.Ordinal))
+            && (title.Contains(".ppt", StringComparison.OrdinalIgnoreCase)
+                || title.Contains("WPS", StringComparison.OrdinalIgnoreCase)))
+        {
+            return SuiteKind.Wps;
         }
 
         return SuiteKind.None;
@@ -125,6 +184,20 @@ public static class SuiteDetector
         catch
         {
             // 进程刚好退出、或是受保护进程，忽略。
+            return string.Empty;
+        }
+    }
+
+    private static string GetClassName(IntPtr hWnd)
+    {
+        try
+        {
+            var buffer = new StringBuilder(256);
+            var length = NativeMethods.GetClassName(hWnd, buffer, buffer.Capacity);
+            return length > 0 ? buffer.ToString(0, length) : string.Empty;
+        }
+        catch
+        {
             return string.Empty;
         }
     }

@@ -1,23 +1,31 @@
 // ─── 演示软件 COM 桥（晚绑定，零依赖）────────────────────────────────────
 //
-// 为什么不用 Microsoft.WindowsAPICodePack：那个库跟 Office 自动化没有关系，而且已停更。
-// 为什么不用 ROT 遍历：ClassSlideSync 的历史事故（访问冲突、fastfail）全都出在
-// 自定义 IMoniker / IRunningObjectTable 的 vtable 槽位上。你刚经历过两次致命 Bug，
-// 这里再用手工 vtable 就是在赌命。
+// v2.1.2 按原作者 kkt446 的 ClassSlideSync（Core/PptBridge.cs）对齐：
 //
-// 所以本桥只用两条最稳的通道：
-//   1) oleaut32!GetActiveObject —— 拿到正在运行的那个实例，不会偷偷拉起新的 Office；
-//   2) 晚绑定（Type.InvokeMember）—— 不引 PIA，不挑 32/64 位，WPS 也能走。
+// ① 实例定位：GetActiveObject(PowerPoint.Application / Kwpp.Application / WPP.Application)。
+//    WPS 的 `Application.Name` 会谎报成 "Microsoft PowerPoint"，**只能按 ProgID 认身份**。
 //
-// 能力边界（如实写在界面上）：
-//   · 只读「当前活动的放映/文稿」，多实例时不保证选到你想要的那一份；
-//   · 希沃白板没有公开的页码接口，本版只识别窗口并提示"暂不支持"；
-//   · 任何 COM 异常都被吞成一句中文提示，绝不让它冒到大屏。
+// ② 拿放映视图（作者实测的坑）：`SlideShowWindows.Item(1).View` 经 IDispatch 可能返回 null，
+//    必须依次退：Item(1).View → Item(1).Presentation.SlideShowWindow.View →
+//    ActivePresentation.SlideShowWindow.View；成功路线要写日志，不要猜。
+//
+// ③ 读页码：View.CurrentShowPosition → View.Slide.SlideIndex →
+//    Presentation.SlideShowWindow.View.CurrentShowPosition；末页再按「下一页」会返回
+//    SlideCount+1，**必须夹紧**（上游 Issue #2）。
+//
+// ④ 跳页：`GotoSlide(Index, ResetSlide)` 是**两参数**，ResetSlide=0 保留目标页动画进度，
+//    -1 重播；先试 0，失败再试 -1。
+//
+// ⑤ 启动放映：**绝不设 StartingSlide**（作者三次实测：设了之后 Run() 再也起不来）；
+//    先等 Slides.Count>0，再 Run()，再等 SlideShowWindows.Count>0（9 秒），最后 GotoSlide。
+//    Run() 返回的放映对象要留住引用，否则放映可能自己结束。
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 using ClassIsland.QuickActions.Logging;
 
 namespace ClassIsland.QuickActions.Slides;
@@ -28,14 +36,20 @@ public sealed record SlideSnapshot(
     int CurrentPage,
     int TotalPages,
     bool Showing,
-    string Suite);
+    string Suite,
+    string Route = "");
 
 public sealed class SlideBridge
 {
     private const BindingFlags GetFlags = BindingFlags.GetProperty;
     private const BindingFlags CallFlags = BindingFlags.InvokeMethod;
 
-    private static readonly (string ProgId, string Name)[] Candidates =
+    private static readonly HashSet<string> DiagnosedMembers = new();
+
+    /// <summary>Run() 返回的放映窗口引用：一被释放，放映可能自己结束（作者实测）。</summary>
+    private static object? _keepAliveShow;
+
+    private static readonly (string ProgId, string Suite)[] Candidates =
     {
         ("PowerPoint.Application", "PowerPoint"),
         ("Kwpp.Application", "WPS 演示"),
@@ -49,7 +63,8 @@ public sealed class SlideBridge
     [DllImport("ole32.dll", PreserveSig = false)]
     private static extern void CLSIDFromProgID([MarshalAs(UnmanagedType.LPWStr)] string progId, out Guid clsid);
 
-    /// <summary>读当前状态。没有可用的演示软件 / COM 报错时返回 null，并给出中文原因。</summary>
+    // ══ 读状态 ═════════════════════════════════════════════════════════════
+
     public SlideSnapshot? TrySnapshot(out string error)
     {
         error = string.Empty;
@@ -57,53 +72,44 @@ public sealed class SlideBridge
 
         try
         {
-            app = GetActiveApplication(out var suite);
+            app = GetActiveApplication(out var suite, out var progId);
             if (app is null)
             {
-                error = "没有正在运行的演示软件";
+                error = "未找到 PowerPoint / WPS 演示窗口（GetActiveObject 拿不到实例）";
                 return null;
             }
 
-            // 先看有没有在放映
             var windows = TryGetProp(app, "SlideShowWindows");
             var windowCount = AsInt(TryGetProp(windows, "Count"));
 
-            if (windowCount > 0)
+            var view = ResolveShowView(app, out var route);
+            if (view is not null)
             {
-                var showWindow = TryCall(windows, "Item", 1);
-                var view = TryGetProp(showWindow, "View");
-                var position = AsInt(TryGetProp(view, "CurrentShowPosition"));
-                var presentation = TryGetProp(view, "Presentation") ?? TryGetProp(showWindow, "Presentation");
-
-                var fullName = AsString(TryGetProp(presentation, "FullName"));
-                var total = AsInt(TryGetProp(TryGetProp(presentation, "Slides"), "Count"));
-
-                // PowerPoint 在末页再按"下一页"会返回 SlideCount+1，必须夹紧。
-                if (total > 0 && position > total)
+                var snapshot = FromView(view, suite, route, out var diag);
+                if (snapshot is not null)
                 {
-                    position = total;
+                    PluginLog.Info($"课件诊断：{progId} 放映中 route={route} " +
+                                   $"how={diag} page={snapshot.CurrentPage}/{snapshot.TotalPages} " +
+                                   $"file={snapshot.FileName}（SlideShowWindows={windowCount}）");
+                    return snapshot;
                 }
 
-                if (position < 1)
-                {
-                    position = 1;
-                }
-
-                return new SlideSnapshot(fullName, SafeFileName(fullName), position, total, true, suite);
+                PluginLog.Warn($"课件诊断：{progId} 有放映视图但读不到页码（route={route}，{diag}，" +
+                               $"SlideShowWindows={windowCount}）");
             }
 
-            // 没放映：读当前打开的文稿（老师刚打开还没开始讲）
+            // 没在放映：读当前打开的文稿（老师刚打开还没开始讲）
             var active = TryGetProp(app, "ActivePresentation");
             if (active is null)
             {
-                error = "演示软件已启动但没有打开课件";
+                error = "演示软件已启动，但没有打开任何课件";
                 return null;
             }
 
             var activeName = AsString(TryGetProp(active, "FullName"));
             var activeTotal = AsInt(TryGetProp(TryGetProp(active, "Slides"), "Count"));
-
-            return new SlideSnapshot(activeName, SafeFileName(activeName), 1, activeTotal, false, suite);
+            return new SlideSnapshot(activeName, SafeFileName(activeName), 1, activeTotal, false, suite,
+                "ActivePresentation");
         }
         catch (Exception ex)
         {
@@ -117,7 +123,8 @@ public sealed class SlideBridge
         }
     }
 
-    /// <summary>从指定页开始放映。失败返回 false，error 给界面用。</summary>
+    // ══ 续播 ═══════════════════════════════════════════════════════════════
+
     public bool TryResume(string filePath, string fileName, int page, out string error)
     {
         error = string.Empty;
@@ -125,13 +132,31 @@ public sealed class SlideBridge
 
         try
         {
-            app = GetActiveApplication(out _);
+            app = GetActiveApplication(out var suite, out var progId);
             if (app is null)
             {
-                error = "演示软件没有在运行";
+                error = "演示软件没有在运行（GetActiveObject 拿不到实例）";
                 return false;
             }
 
+            // ① 已经在放映：立刻跳（老师期望屏幕马上动）
+            var showingView = ResolveShowView(app, out var route);
+            if (showingView is not null)
+            {
+                var result = GoToSlide(showingView, page);
+                if (result is null)
+                {
+                    KeepShowAlive(app);
+                    PluginLog.Info($"课件续页：已在放映，GotoSlide({page}) 成功（{progId}，route={route}）");
+                    return true;
+                }
+
+                error = $"跳页失败：{result}（{progId}，route={route}）";
+                PluginLog.Warn("课件续页：" + error);
+                return false;
+            }
+
+            // ② 未放映：等 Slides 就绪 → Run() → 等放映窗口 → 跳页
             var presentation = FindPresentation(app, filePath, fileName);
             if (presentation is null)
             {
@@ -139,50 +164,60 @@ public sealed class SlideBridge
                 return false;
             }
 
-            // 已经在放映：直接跳页（-1 = msoTrue，重播动画）
-            var windows = TryGetProp(app, "SlideShowWindows");
-            if (AsInt(TryGetProp(windows, "Count")) > 0)
-            {
-                var view = TryGetProp(TryCall(windows, "Item", 1), "View");
-                TryCall(view, "GotoSlide", page, -1);
-                PluginLog.Info($"课件续页：已在放映，跳到第 {page} 页");
-                return true;
-            }
+            // 课件刚打开时 Slides 还是空的，这时 Run() 会起一个空放映（屏幕上什么都不出现）
+            WaitUntil(() => AsInt(TryGetProp(TryGetProp(presentation, "Slides"), "Count")) > 0, 10000, 250);
 
-            // 没放映：Run 起来再跳。
-            // 注意：**不要**设 SlideShowSettings.StartingSlide —— 设了之后 Run 起不来（ClassSlideSync 实测）。
             var settings = TryGetProp(presentation, "SlideShowSettings");
-            var started = TryCall(settings, "Run");
-
-            object? view2 = TryGetProp(started, "View");
-            if (view2 is null)
+            if (settings is null)
             {
-                // 某些版本 Run 返回 null，等窗口出现再取 View
-                for (var i = 0; i < 15 && view2 is null; i++)
-                {
-                    System.Threading.Thread.Sleep(200);
-                    var wins = TryGetProp(app, "SlideShowWindows");
-                    if (AsInt(TryGetProp(wins, "Count")) > 0)
-                    {
-                        view2 = TryGetProp(TryCall(wins, "Item", 1), "View");
-                    }
-                }
-            }
-
-            if (view2 is null)
-            {
-                error = "放映没有启动成功";
+                error = "拿不到 SlideShowSettings";
                 return false;
             }
 
-            TryCall(view2, "GotoSlide", page, -1);
-            PluginLog.Info($"课件续页：从头启动放映并跳到第 {page} 页");
-            return true;
+            string? last = "放映没有起来";
+
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var before = TryGetProp(app, "SlideShowWindows");
+                if (AsInt(TryGetProp(before, "Count")) <= 0 && TryCall(settings, "Run") is null)
+                {
+                    // WPS 实测 Run() 返回空，不算失败，继续等窗口
+                    PluginLog.Info("课件续页：Run() 返回空，继续等待放映窗口（WPS 常见）");
+                }
+
+                var shown = WaitUntil(
+                    () => AsInt(TryGetProp(TryGetProp(app, "SlideShowWindows"), "Count")) > 0, 9000, 200);
+
+                if (!shown)
+                {
+                    last = "放映没有起来（9 秒内 SlideShowWindows 仍为 0）";
+                    continue;
+                }
+
+                var view = ResolveShowView(app, out var route2);
+                if (view is null)
+                {
+                    last = "拿不到放映视图";
+                    continue;
+                }
+
+                last = GoToSlide(view, page);
+                if (last is null)
+                {
+                    KeepShowAlive(app);
+                    PluginLog.Info($"课件续页：启动放映并 GotoSlide({page}) 成功（{progId}，route={route2}，尝试 {attempt + 1}）");
+                    return true;
+                }
+            }
+
+            error = last ?? "放映没有起来";
+            PluginLog.Warn($"课件续页：{error}（{progId}）");
+            return false;
         }
         catch (Exception ex)
         {
             error = Describe(ex);
-            PluginLog.Warn("课件续页：跳页失败 —— " + error);
+            PluginLog.Warn("课件续页：续播异常 —— " + error);
             return false;
         }
         finally
@@ -191,31 +226,192 @@ public sealed class SlideBridge
         }
     }
 
-    // ── 内部 ──────────────────────────────────────────────────────────────
+    // ══ 视图 / 页码 ════════════════════════════════════════════════════════
 
-    private static object? GetActiveApplication(out string suite)
+    /// <summary>
+    /// 依次尝试三条路线拿放映视图（作者实测：Item(1).View 经 IDispatch 常返回 null）。
+    /// route 记录成功的路线，写日志用。
+    /// </summary>
+    private static object? ResolveShowView(object app, out string route)
     {
-        foreach (var (progId, name) in Candidates)
+        route = string.Empty;
+
+        var windows = TryGetProp(app, "SlideShowWindows");
+        if (AsInt(TryGetProp(windows, "Count")) > 0)
         {
-            object? com = null;
+            var showWindow = TryCall(windows, "Item", 1);
+            var view = TryGetProp(showWindow, "View");
+            if (view is not null)
+            {
+                route = "SlideShowWindows.Item(1).View";
+                return view;
+            }
+
+            var presentation = TryGetProp(showWindow, "Presentation");
+            var nested = TryGetProp(TryGetProp(presentation, "SlideShowWindow"), "View");
+            if (nested is not null)
+            {
+                route = "SlideShowWindows.Item(1).Presentation.SlideShowWindow.View";
+                return nested;
+            }
+        }
+
+        var active = TryGetProp(app, "ActivePresentation");
+        var view2 = TryGetProp(TryGetProp(active, "SlideShowWindow"), "View");
+        if (view2 is not null)
+        {
+            route = "ActivePresentation.SlideShowWindow.View";
+            return view2;
+        }
+
+        return null;
+    }
+
+    /// <summary>从放映视图读页码：三条通道依次退，读不到返回 null（绝不拿「第 1 页」糊弄）。</summary>
+    private static SlideSnapshot? FromView(object view, string suite, string route, out string diag)
+    {
+        diag = string.Empty;
+
+        var presentation = TryGetProp(view, "Presentation");
+        var total = AsInt(TryGetProp(TryGetProp(presentation, "Slides"), "Count"));
+
+        var position = AsInt(TryGetProp(view, "CurrentShowPosition"));
+        var how = "View.CurrentShowPosition";
+
+        if (position <= 0)
+        {
+            position = AsInt(TryGetProp(TryGetProp(view, "Slide"), "SlideIndex"));
+            how = "View.Slide.SlideIndex";
+        }
+
+        if (position <= 0)
+        {
+            position = AsInt(TryGetProp(
+                TryGetProp(TryGetProp(presentation, "SlideShowWindow"), "View"), "CurrentShowPosition"));
+            how = "Presentation.SlideShowWindow.View.CurrentShowPosition";
+        }
+
+        if (position <= 0)
+        {
+            diag = "三条页码通道都返回 0";
+            return null;
+        }
+
+        // 末页再按「下一页」会返回 SlideCount+1，必须夹紧（上游 Issue #2）
+        if (total > 0 && position > total)
+        {
+            position = total;
+        }
+
+        var fullName = AsString(TryGetProp(presentation, "FullName"));
+        diag = how;
+        return new SlideSnapshot(fullName, SafeFileName(fullName), position, total, true, suite, route + " / " + how);
+    }
+
+    /// <summary>跳页。成功返回 null，失败返回中文原因（含 HRESULT）。</summary>
+    private static string? GoToSlide(object view, int page)
+    {
+        // GotoSlide(Index, ResetSlide)：ResetSlide=0 保留目标页动画进度，-1 重播
+        if (TryInvoke(view, "GotoSlide", out _, out var hr, page, 0))
+        {
+            return VerifyPosition(view, page) || hr == 0 ? null : $"跳页后回读不一致（HRESULT 0x{hr:X8}）";
+        }
+
+        if (TryInvoke(view, "GotoSlide", out _, out var hr2, page, -1))
+        {
+            return null;
+        }
+
+        return $"GotoSlide 失败（HRESULT 0x{hr2:X8}）";
+    }
+
+    private static bool VerifyPosition(object view, int page)
+    {
+        var position = AsInt(TryGetProp(view, "CurrentShowPosition"));
+        if (position <= 0)
+        {
+            position = AsInt(TryGetProp(TryGetProp(view, "Slide"), "SlideIndex"));
+        }
+
+        return position == page;
+    }
+
+    /// <summary>留住放映窗口引用并把窗口叫到前台（作者源码的 RaiseShowWindowSoon 简化版）。</summary>
+    private static void KeepShowAlive(object app)
+    {
+        try
+        {
+            var windows = TryGetProp(app, "SlideShowWindows");
+            if (AsInt(TryGetProp(windows, "Count")) <= 0)
+            {
+                return;
+            }
+
+            var window = TryCall(windows, "Item", 1);
+            if (window is null)
+            {
+                return;
+            }
+
+            _keepAliveShow = window;
+            TryCall(window, "Activate");
+        }
+        catch
+        {
+            // 叫不到前台不影响跳页结果。
+        }
+    }
+
+    // ══ 内部 ═══════════════════════════════════════════════════════════════
+
+    private static bool WaitUntil(Func<bool> condition, int timeoutMs, int intervalMs)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
             try
             {
-                CLSIDFromProgID(progId, out var clsid);
-                GetActiveObject(ref clsid, IntPtr.Zero, out com);
-                if (com is not null)
+                if (condition())
                 {
-                    suite = name;
-                    return com;
+                    return true;
                 }
             }
             catch
             {
-                // 该 ProgID 没有运行中的实例，继续试下一个。
+                // 课件加载中读属性可能抛，继续等
+            }
+
+            Thread.Sleep(intervalMs);
+        }
+
+        return false;
+    }
+
+    private static object? GetActiveApplication(out string suite, out string progId)
+    {
+        foreach (var (id, name) in Candidates)
+        {
+            object? com = null;
+            try
+            {
+                CLSIDFromProgID(id, out var clsid);
+                GetActiveObject(ref clsid, IntPtr.Zero, out com);
+                if (com is not null)
+                {
+                    suite = name;
+                    progId = id;
+                    return com;
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagnoseOnce($"GetActiveObject({id})", ex);
                 Release(com);
             }
         }
 
         suite = string.Empty;
+        progId = string.Empty;
         return null;
     }
 
@@ -262,27 +458,60 @@ public sealed class SlideBridge
         {
             return target.GetType().InvokeMember(name, GetFlags, null, target, null);
         }
-        catch
+        catch (Exception ex)
         {
+            DiagnoseOnce("属性 " + name, ex);
             return null;
         }
     }
 
     private static object? TryCall(object? target, string name, params object[] args)
     {
+        TryInvoke(target, name, out var result, out _, args);
+        return result;
+    }
+
+    /// <summary>调用方法：返回「有没有抛异常」（void 方法本来就返回 null，不能用返回值判成败）。</summary>
+    private static bool TryInvoke(object? target, string name, out object? result, out int hresult,
+        params object[] args)
+    {
+        result = null;
+        hresult = 0;
         if (target is null)
         {
-            return null;
+            return false;
         }
 
         try
         {
-            return target.GetType().InvokeMember(name, CallFlags, null, target, args);
+            result = target.GetType().InvokeMember(name, CallFlags, null, target, args);
+            return true;
         }
-        catch
+        catch (Exception ex)
         {
-            return null;
+            hresult = ex is TargetInvocationException { InnerException: COMException inner }
+                ? inner.HResult
+                : ex.HResult;
+            DiagnoseOnce("方法 " + name, ex);
+            return false;
         }
+    }
+
+    private static void DiagnoseOnce(string member, Exception ex)
+    {
+        lock (DiagnosedMembers)
+        {
+            if (!DiagnosedMembers.Add(member))
+            {
+                return;
+            }
+        }
+
+        var hr = ex is TargetInvocationException { InnerException: COMException inner }
+            ? inner.HResult
+            : ex.HResult;
+        PluginLog.Warn($"课件续页：{member} 失败（HRESULT 0x{hr:X8}）—— {Describe(ex)}" +
+                       "（同类错误不再重复记录）");
     }
 
     private static int AsInt(object? value)
@@ -330,7 +559,6 @@ public sealed class SlideBridge
         }
     }
 
-    /// <summary>把 COM / 反射异常翻译成一句能看懂的中文。</summary>
     private static string Describe(Exception ex)
     {
         var inner = ex is TargetInvocationException { InnerException: { } i } ? i : ex;
@@ -342,6 +570,7 @@ public sealed class SlideBridge
                 unchecked((int)0x800401E3) => "演示软件没有在运行（RPC 服务器不可用）",
                 unchecked((int)0x80010001) => "演示软件正忙（被弹窗或另一次操作占用）",
                 unchecked((int)0x800A01A8) => "对象已失效（课件可能已被关闭）",
+                unchecked((int)0x80004005) => "未指定的 COM 错误（该版本不支持此接口）",
                 _ => $"COM 错误 0x{com.HResult:X8}",
             };
         }
@@ -351,8 +580,9 @@ public sealed class SlideBridge
 
     private static void Release(object? com)
     {
-        if (com is null)
+        if (com is null || ReferenceEquals(com, _keepAliveShow))
         {
+            // 放映窗口引用故意留着（见 _keepAliveShow 注释）
             return;
         }
 
@@ -360,7 +590,6 @@ public sealed class SlideBridge
         {
             if (Marshal.IsComObject(com))
             {
-                // 用减引用而不是 FinalRelease：Office 可能还有别的引用者。
                 Marshal.ReleaseComObject(com);
             }
         }

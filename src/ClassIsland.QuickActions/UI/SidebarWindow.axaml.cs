@@ -1159,6 +1159,12 @@ public partial class SidebarWindow : Window
             return;
         }
 
+        // 上课提示卡已经挂着，就不要再叠一张（两张卡说的其实是同一件事）
+        if (LessonPromptCard.IsVisible)
+        {
+            return;
+        }
+
         if (_whiteboard?.IsPenMode == true)
         {
             return;
@@ -1252,6 +1258,7 @@ public partial class SidebarWindow : Window
         _autoPromptTimer.Stop();
         _autoPromptActive = false;
         HideSlideAutoPrompt();
+        LessonPromptCard.IsVisible = false;
 
         // 老师动过面板 → 不收回（交互即视为「我要用」）；
         // 面板本来就是展开的 → 只收提示卡，不动老师正在看的面板。
@@ -1756,7 +1763,15 @@ public partial class SidebarWindow : Window
                 : record.Name;
             LessonPromptCard.IsVisible = true;
             ApplyGroupVisibility();
+
+            var wasExpanded = _expanded;
             Expand(animate: true);
+
+            // v2.1.2：上课提示同样纳入「N 秒无操作自动收回」，
+            // 否则老师讲课时这张卡会一直挂在那儿。
+            _autoPromptExpandedByMe = !wasExpanded;
+            StartAutoPromptCountdown();
+
             StatusText.Text = "上课了：检测到未讲完的课件";
             PluginLog.Info($"上课联动：提示续播 {record.Name} 第 {record.LastPage}/{record.TotalPages} 页");
         }

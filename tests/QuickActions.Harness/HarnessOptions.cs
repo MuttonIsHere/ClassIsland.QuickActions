@@ -25,6 +25,8 @@ internal sealed class HarnessOptions
     public bool SelfTestScreenshot { get; private set; }
     public bool SelfTestMuteGuard { get; private set; }
     public bool SelfTestSlide { get; private set; }
+    public bool SelfTestEcosystem { get; private set; }
+    public int HoldMediaMs { get; private set; } = 9000;
     public bool Backdrop { get; private set; } = true;
     public string? LogPath { get; private set; }
     public string? ConfigFolder { get; private set; }
@@ -64,6 +66,14 @@ internal sealed class HarnessOptions
                 case "--selftest-ink":
                     if (i + 1 < args.Length) options.InkOutputPath = args[++i];
                     break;
+                case "--hold-media":
+                    if (i + 1 < args.Length && int.TryParse(args[++i], out var holdMs)) options.HoldMediaMs = holdMs;
+                    break;
+
+                case "--selftest-ecosystem":
+                    options.SelfTestEcosystem = true;
+                    break;
+
                 case "--selftest-slide":
                     options.SelfTestSlide = true;
                     break;
