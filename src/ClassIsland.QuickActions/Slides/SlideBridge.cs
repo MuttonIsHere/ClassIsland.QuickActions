@@ -85,7 +85,7 @@ public sealed class SlideBridge
             var view = ResolveShowView(app, out var route);
             if (view is not null)
             {
-                var snapshot = FromView(view, suite, route, out var diag);
+                var snapshot = FromView(view, suite, route, TryGetProp(app, "ActivePresentation"), out var diag);
                 if (snapshot is not null)
                 {
                     PluginLog.Info($"课件诊断：{progId} 放映中 route={route} " +
@@ -141,7 +141,7 @@ public sealed class SlideBridge
 
             // ① 已经在放映：立刻跳（老师期望屏幕马上动）
             var showingView = ResolveShowView(app, out var route);
-            if (showingView is not null)
+            if (showingView is not null && IsShowingSameDeck(showingView, app, filePath, fileName))
             {
                 var result = GoToSlide(showingView, page);
                 if (result is null)
@@ -160,7 +160,9 @@ public sealed class SlideBridge
             var presentation = FindPresentation(app, filePath, fileName);
             if (presentation is null)
             {
-                error = "课件没有打开";
+                error = showingView is null
+                    ? "课件没有打开"
+                    : "课件没有打开（当前放映的是另一份课件）";
                 return false;
             }
 
@@ -226,6 +228,47 @@ public sealed class SlideBridge
         }
     }
 
+    /// <summary>结束当前放映（自检验证 Run 路径时用；不抛异常）。</summary>
+    public bool TryExitShow(out string error)
+    {
+        error = string.Empty;
+        object? app = null;
+
+        try
+        {
+            app = GetActiveApplication(out _, out _);
+            if (app is null)
+            {
+                error = "演示软件没有在运行";
+                return false;
+            }
+
+            var view = ResolveShowView(app, out _);
+            if (view is null)
+            {
+                error = "当前没有放映";
+                return false;
+            }
+
+            if (!TryInvoke(view, "Exit", out _, out var hr))
+            {
+                error = $"结束放映失败（HRESULT 0x{hr:X8}）";
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = Describe(ex);
+            return false;
+        }
+        finally
+        {
+            Release(app);
+        }
+    }
+
     // ══ 视图 / 页码 ════════════════════════════════════════════════════════
 
     /// <summary>
@@ -268,12 +311,20 @@ public sealed class SlideBridge
     }
 
     /// <summary>从放映视图读页码：三条通道依次退，读不到返回 null（绝不拿「第 1 页」糊弄）。</summary>
-    private static SlideSnapshot? FromView(object view, string suite, string route, out string diag)
+    private static SlideSnapshot? FromView(object view, string suite, string route,
+        object? fallbackPresentation, out string diag)
     {
         diag = string.Empty;
 
+        // WPS 实测：放映态下 View.Presentation 可能拿不到（拿到的对象读 Slides 是 0）
+        // → 回退到 Application.ActivePresentation，否则页码分母和文件名都是空的。
         var presentation = TryGetProp(view, "Presentation");
         var total = AsInt(TryGetProp(TryGetProp(presentation, "Slides"), "Count"));
+        if (total <= 0 && fallbackPresentation is not null)
+        {
+            presentation = fallbackPresentation;
+            total = AsInt(TryGetProp(TryGetProp(presentation, "Slides"), "Count"));
+        }
 
         var position = AsInt(TryGetProp(view, "CurrentShowPosition"));
         var how = "View.CurrentShowPosition";
@@ -304,6 +355,11 @@ public sealed class SlideBridge
         }
 
         var fullName = AsString(TryGetProp(presentation, "FullName"));
+        if (fullName.Length == 0 && fallbackPresentation is not null)
+        {
+            fullName = AsString(TryGetProp(fallbackPresentation, "FullName"));
+        }
+
         diag = how;
         return new SlideSnapshot(fullName, SafeFileName(fullName), position, total, true, suite, route + " / " + how);
     }
@@ -323,6 +379,32 @@ public sealed class SlideBridge
         }
 
         return $"GotoSlide 失败（HRESULT 0x{hr2:X8}）";
+    }
+
+    /// <summary>
+    /// 正在放映的是不是请求的那份课件。文件名/路径都为空时视为「就按当前放映的算」。
+    /// 不加这层判断的话，放映 A 课件时点「继续」B 课件会被直接跳到 B 的页码上（自检踩到）。
+    /// </summary>
+    private static bool IsShowingSameDeck(object view, object app, string filePath, string fileName)
+    {
+        if (string.IsNullOrEmpty(filePath) && string.IsNullOrEmpty(fileName))
+        {
+            return true;
+        }
+
+        var presentation = TryGetProp(view, "Presentation") ?? TryGetProp(app, "ActivePresentation");
+        var full = AsString(TryGetProp(presentation, "FullName"));
+        if (full.Length == 0)
+        {
+            return false;
+        }
+
+        var pathMatch = !string.IsNullOrEmpty(filePath)
+                        && string.Equals(full, filePath, StringComparison.OrdinalIgnoreCase);
+        var nameMatch = !string.IsNullOrEmpty(fileName)
+                        && string.Equals(SafeFileName(full), fileName, StringComparison.OrdinalIgnoreCase);
+
+        return pathMatch || nameMatch;
     }
 
     private static bool VerifyPosition(object view, int page)
@@ -398,8 +480,18 @@ public sealed class SlideBridge
                 GetActiveObject(ref clsid, IntPtr.Zero, out com);
                 if (com is not null)
                 {
-                    suite = name;
+                    // WPS 会同时注册 PowerPoint.Application（作者实测 Name 也谎报），
+                    // 只能按自动化服务器的可执行文件路径纠偏，否则界面会显示成 PowerPoint。
+                    var exePath = AsString(TryGetProp(com, "Path"));
+                    suite = exePath.Contains("wps", StringComparison.OrdinalIgnoreCase)
+                        ? "WPS 演示"
+                        : name;
                     progId = id;
+                    if (!string.Equals(suite, name, StringComparison.Ordinal))
+                    {
+                        PluginLog.Info($"课件诊断：ProgID={id} 但可执行文件是 {exePath} → 判定为 {suite}");
+                    }
+
                     return com;
                 }
             }
@@ -444,7 +536,31 @@ public sealed class SlideBridge
             }
         }
 
-        return byName ?? TryGetProp(app, "ActivePresentation");
+        if (byName is not null)
+        {
+            return byName;
+        }
+
+        // 只有请求的路径/文件名确实对得上时，才允许回退到 ActivePresentation。
+        // 否则「续播一份不存在的课件」会被当成成功（自检第 5 项实测踩到）。
+        var active = TryGetProp(app, "ActivePresentation");
+        if (active is null)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrEmpty(filePath) && string.IsNullOrEmpty(fileName))
+        {
+            return active;
+        }
+
+        var activeFull = AsString(TryGetProp(active, "FullName"));
+        var pathMatch = !string.IsNullOrEmpty(filePath)
+                        && string.Equals(activeFull, filePath, StringComparison.OrdinalIgnoreCase);
+        var nameMatch = !string.IsNullOrEmpty(fileName)
+                        && string.Equals(SafeFileName(activeFull), fileName, StringComparison.OrdinalIgnoreCase);
+
+        return pathMatch || nameMatch ? active : null;
     }
 
     private static object? TryGetProp(object? target, string name)

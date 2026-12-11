@@ -26,6 +26,8 @@ internal sealed class HarnessOptions
     public bool SelfTestMuteGuard { get; private set; }
     public bool SelfTestSlide { get; private set; }
     public bool SelfTestEcosystem { get; private set; }
+    public string? SlideFile { get; private set; }
+    public bool SlideExit { get; private set; }
     public int HoldMediaMs { get; private set; } = 9000;
     public bool Backdrop { get; private set; } = true;
     public string? LogPath { get; private set; }
@@ -68,6 +70,14 @@ internal sealed class HarnessOptions
                     break;
                 case "--hold-media":
                     if (i + 1 < args.Length && int.TryParse(args[++i], out var holdMs)) options.HoldMediaMs = holdMs;
+                    break;
+
+                case "--slide-exit":
+                    options.SlideExit = true;
+                    break;
+
+                case "--slide-file":
+                    if (i + 1 < args.Length) options.SlideFile = args[++i];
                     break;
 
                 case "--selftest-ecosystem":

@@ -191,6 +191,43 @@ internal sealed class HarnessApp : Application
         var resumed = bridge.TryResume(@"D:/不存在.pptx", "不存在.pptx", 5, out var resumeError);
         HarnessLog.Write($"5) 续播不存在的课件：ok={resumed} 提示=「{resumeError}」");
 
+        // 6.5) 真机 COM 实测（有 Office / WPS 时用 --slide-file 指定一份课件）
+        var liveFile = HarnessOptions.Parse(Environment.GetCommandLineArgs()[1..]).SlideFile;
+        if (!string.IsNullOrWhiteSpace(liveFile))
+        {
+            HarnessLog.Write("== 真机 COM 实测 ==");
+            var liveSuite = ClassIsland.QuickActions.Slides.SuiteDetector.Detect();
+            HarnessLog.Write($"LIVE-1 探测：{liveSuite.Kind} 进程={liveSuite.ProcessName} 类名={liveSuite.WindowClass}");
+
+            var liveSnap = bridge.TrySnapshot(out var liveError);
+            HarnessLog.Write(liveSnap is null
+                ? $"LIVE-2 快照：null（{liveError}）"
+                : $"LIVE-2 快照：{liveSnap.FileName} 第 {liveSnap.CurrentPage}/{liveSnap.TotalPages} 页 放映={liveSnap.Showing} 路线={liveSnap.Route}");
+
+            // 若正在放映，先结束 → 走「课件开着但没放映」的真实路径（Run 后再 GotoSlide）
+            if (liveSnap?.Showing == true)
+            {
+                var exited = bridge.TryExitShow(out var exitError);
+                HarnessLog.Write($"LIVE-2b 结束放映：ok={exited} 提示=「{exitError}」");
+                System.Threading.Thread.Sleep(1500);
+                var afterExit = bridge.TrySnapshot(out var afterExitError);
+                HarnessLog.Write(afterExit is null
+                    ? $"LIVE-2c 结束放映后快照：null（{afterExitError}）"
+                    : $"LIVE-2c 结束放映后快照：{afterExit.FileName} 第 {afterExit.CurrentPage}/{afterExit.TotalPages} 页 放映={afterExit.Showing} 套件={afterExit.Suite}");
+            }
+
+            var targetPage = 3;
+            var liveOk = bridge.TryResume(liveSnap?.FilePath ?? liveFile, Path.GetFileName(liveFile), targetPage, out var liveResumeError);
+            HarnessLog.Write($"LIVE-3 续播到第 {targetPage} 页：ok={liveOk} 提示=「{liveResumeError}」");
+
+            System.Threading.Thread.Sleep(2000);
+            var after = bridge.TrySnapshot(out var afterError);
+            HarnessLog.Write(after is null
+                ? $"LIVE-4 续播后快照：null（{afterError}）"
+                : $"LIVE-4 续播后快照：第 {after.CurrentPage}/{after.TotalPages} 页 放映={after.Showing} 路线={after.Route} " +
+                  $"→ {(after.CurrentPage == targetPage ? "PASS" : "MISMATCH")}");
+        }
+
         // 6) 台账坏文件留档
         System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "slide-ledger.json"), "{ 这不是 JSON");
         var recovered = new ClassIsland.QuickActions.Slides.SlideLedger(folder);
@@ -771,6 +808,16 @@ internal sealed class HarnessApp : Application
         {
             Task.Run(() => RunEcosystemSelfTest());
             base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
+        if (options.SlideExit)
+        {
+            var b = new ClassIsland.QuickActions.Slides.SlideBridge();
+            var ok = b.TryExitShow(out var err);
+            HarnessLog.Write($"SLIDE_EXIT ok={ok} 提示=「{err}」");
+            base.OnFrameworkInitializationCompleted();
+            Dispatcher.UIThread.Post(ShutdownApp);
             return;
         }
 

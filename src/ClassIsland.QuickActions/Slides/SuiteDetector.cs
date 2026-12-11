@@ -156,7 +156,8 @@ public static class SuiteDetector
         }
 
         // Qt 版 WPS 的文档窗口：类名很通用，必须同时是「演示软件自己的进程」+ 标题像课件
-        if (c.Contains("qt5qwindowicon", StringComparison.Ordinal)
+        // 类名可能是 Qt5QWindowIcon / Qt5152QWindowIcon（带版本号），统一认 qwindowicon
+        if (c.Contains("qwindowicon", StringComparison.Ordinal)
             && (p.Equals("wps", StringComparison.Ordinal) || p.Equals("wpp", StringComparison.Ordinal))
             && (title.Contains(".ppt", StringComparison.OrdinalIgnoreCase)
                 || title.Contains("WPS", StringComparison.OrdinalIgnoreCase)))
