@@ -151,6 +151,148 @@ internal sealed class HarnessApp : Application
     /// 模块四自检：台账往返 + 演示软件探测 + COM 不可用时的降级文案。
     /// 刻意不启动 Office：那会在用户屏幕上弹窗，且首次启动要十几秒。
     /// </summary>
+    // ══ 自检：页码读取速度与台账落盘（v2.1.5 自适应轮询）════════════════════
+    private static void RunSlideSpeedTest(string? slideFile)
+    {
+        HarnessLog.Write("== 页码读取速度自检 ==");
+        if (string.IsNullOrWhiteSpace(slideFile))
+        {
+            HarnessLog.Write("SPEED_RESULT NO_FILE");
+            Dispatcher.UIThread.Post(ShutdownApp);
+            return;
+        }
+
+        var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "qa-slide-speed-" + Guid.NewGuid().ToString("N")[..6]);
+        System.IO.Directory.CreateDirectory(folder);
+
+        var ledger = new ClassIsland.QuickActions.Slides.SlideLedger(folder);
+        using var monitor = new ClassIsland.QuickActions.Slides.SlideMonitor(ledger);
+
+        var bridge = new ClassIsland.QuickActions.Slides.SlideBridge();
+        var fileName = System.IO.Path.GetFileName(slideFile);
+
+        // 1) 冷启动：Start 后多久读到快照
+        var swStart = System.Diagnostics.Stopwatch.StartNew();
+        monitor.Start();
+        while (monitor.Snapshot is null && swStart.ElapsedMilliseconds < 4000)
+        {
+            System.Threading.Thread.Sleep(15);
+        }
+
+        var coldMs = swStart.ElapsedMilliseconds;
+        HarnessLog.Write($"SPEED-1 冷启动出快照：{coldMs}ms 快照=" +
+                         (monitor.Snapshot is null ? "null" : $"第 {monitor.Snapshot.CurrentPage}/{monitor.Snapshot.TotalPages} 页 放映={monitor.Snapshot.Showing}") +
+                         $" fast={monitor.FastIntervalMs}ms");
+        if (monitor.Snapshot is null)
+        {
+            HarnessLog.Write("SPEED_RESULT FAIL（没有快照）");
+            Dispatcher.UIThread.Post(ShutdownApp);
+            return;
+        }
+
+        // 若正在放映先结束，回到「编辑态」统一起点
+        if (monitor.Snapshot.Showing)
+        {
+            bridge.TryExitShow(out _);
+            System.Threading.Thread.Sleep(1800);
+        }
+
+        // 2) 点「继续」到第 7 页 → 多久 Snapshot 反映出来（体感延迟）
+        var swResume = System.Diagnostics.Stopwatch.StartNew();
+        var okResume = bridge.TryResume(slideFile, fileName, 7, out var errResume);
+        while (okResume && swResume.ElapsedMilliseconds < 6000
+               && !(monitor.Snapshot?.Showing == true && monitor.Snapshot.CurrentPage == 7))
+        {
+            System.Threading.Thread.Sleep(10);
+        }
+
+        var resumeMs = swResume.ElapsedMilliseconds;
+        HarnessLog.Write($"SPEED-2 续播到第 7 页：ok={okResume}（{errResume}）→ 轮询看到第 7 页用时 {resumeMs}ms " +
+                         $"快照={monitor.Snapshot?.CurrentPage}/{monitor.Snapshot?.TotalPages} 放映={monitor.Snapshot?.Showing}");
+        System.Threading.Thread.Sleep(400);
+
+        // 3) 放映中再跳第 9 页 → 多久反映（这条走 fast 节拍）
+        var swJump = System.Diagnostics.Stopwatch.StartNew();
+        var okJump = bridge.TryResume(slideFile, fileName, 9, out var errJump);
+        while (okJump && swJump.ElapsedMilliseconds < 4000
+               && !(monitor.Snapshot?.Showing == true && monitor.Snapshot.CurrentPage == 9))
+        {
+            System.Threading.Thread.Sleep(10);
+        }
+
+        var jumpMs = swJump.ElapsedMilliseconds;
+        HarnessLog.Write($"SPEED-3 放映中跳到第 9 页：ok={okJump}（{errJump}）→ 轮询看到第 9 页用时 {jumpMs}ms " +
+                         $"快照={monitor.Snapshot?.CurrentPage}/{monitor.Snapshot?.TotalPages}");
+
+        // 4) 台账已落盘且重读一致（防丢）
+        System.Threading.Thread.Sleep(200);
+        var onDisk = new ClassIsland.QuickActions.Slides.SlideLedger(folder).Find(slideFile, fileName);
+        var ledgerOk = onDisk?.LastPage == 9;
+        HarnessLog.Write($"SPEED-4 台账落盘（新实例重读）：lastPage={onDisk?.LastPage} total={onDisk?.TotalPages} → {(ledgerOk ? "PASS" : "FAIL")}");
+
+        // 5) 结束放映 → 多久看到「已停」
+        if (monitor.Snapshot?.Showing == true)
+        {
+            bridge.TryExitShow(out _);
+        }
+
+        var swExit = System.Diagnostics.Stopwatch.StartNew();
+        while (swExit.ElapsedMilliseconds < 4000 && monitor.Snapshot?.Showing != false)
+        {
+            System.Threading.Thread.Sleep(10);
+        }
+
+        HarnessLog.Write($"SPEED-5 结束放映 → 状态更新为未放映：{swExit.ElapsedMilliseconds}ms " +
+                         $"快照={(monitor.Snapshot is null ? "null" : $"第 {monitor.Snapshot.CurrentPage}/{monitor.Snapshot.TotalPages} 页 放映={monitor.Snapshot.Showing}")}");
+
+        // 6) 极限防丢：放映中翻到第 14 页后「立刻」退出放映（模拟老师翻页就 Esc）
+        var flipOk = bridge.TryResume(slideFile, fileName, 14, out var flipErr);
+        bridge.TryExitShow(out _);
+
+        // 试验：退出瞬间连续读几次，看 COM 是否还短暂保留「刚才放到第几页」
+        for (var probe = 0; probe < 8; probe++)
+        {
+            var sNow = bridge.TrySnapshot(out _);
+            HarnessLog.Write($"SPEED-6 probe{probe}: showing={sNow?.Showing} page={sNow?.CurrentPage}/{sNow?.TotalPages} route={sNow?.Route}");
+            if (sNow?.CurrentPage == 14)
+            {
+                break;
+            }
+
+            System.Threading.Thread.Sleep(15);
+        }
+
+        System.Threading.Thread.Sleep(1100);
+        var afterFlip = new ClassIsland.QuickActions.Slides.SlideLedger(folder).Find(slideFile, fileName);
+        var flipSaved = afterFlip?.LastPage == 14;
+        HarnessLog.Write($"SPEED-6 翻到第 14 页后立刻退出：flipOk={flipOk}（{flipErr}） 台账 lastPage={afterFlip?.LastPage} " +
+                         $"→ {(flipSaved ? "SAVED" : "MISSED（这页丢了）")}");
+
+        // 7) 人手速度：翻到第 16 页，0.4 秒后退出（正常老师「讲完这页再关」的节奏）
+        bridge.TryResume(slideFile, fileName, 16, out _);
+        System.Threading.Thread.Sleep(400);
+        bridge.TryExitShow(out _);
+        System.Threading.Thread.Sleep(900);
+        var afterHuman = new ClassIsland.QuickActions.Slides.SlideLedger(folder).Find(slideFile, fileName);
+        var humanSaved = afterHuman?.LastPage == 16;
+        HarnessLog.Write($"SPEED-7 翻到第 16 页后 0.4 秒退出：台账 lastPage={afterHuman?.LastPage} → {(humanSaved ? "SAVED" : "MISSED")}");
+
+        var pass = coldMs < 1500 && resumeMs < 3500 && jumpMs < 1200 && ledgerOk;
+        HarnessLog.Write($"SPEED_RESULT={(pass ? "ALL_PASS" : "CHECK")} cold={coldMs}ms resume={resumeMs}ms jump={jumpMs}ms ledger={(ledgerOk ? "OK" : "LOST")}");
+
+        monitor.Stop();
+        try
+        {
+            System.IO.Directory.Delete(folder, true);
+        }
+        catch
+        {
+            // 忽略
+        }
+
+        Dispatcher.UIThread.Post(ShutdownApp);
+    }
+
     private static void RunSlideSelfTest()
     {
         HarnessLog.Write("== 课件续页自检 ==");
@@ -834,6 +976,13 @@ internal sealed class HarnessApp : Application
                 ? "ECO-ROOT 生日：无（未读到或全是农历）"
                 : $"ECO-ROOT 生日：{eco.NextBirthday.Name} 下次 {eco.NextBirthday.Date:yyyy-MM-dd} 还有 {eco.NextBirthday.DaysLeft} 天");
             Dispatcher.UIThread.Post(ShutdownApp);
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
+        if (options.SlideSpeed)
+        {
+            Task.Run(() => RunSlideSpeedTest(options.SlideFile));
             base.OnFrameworkInitializationCompleted();
             return;
         }

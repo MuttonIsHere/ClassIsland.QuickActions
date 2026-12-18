@@ -167,7 +167,7 @@ public sealed class SlideBridge
             }
 
             // 课件刚打开时 Slides 还是空的，这时 Run() 会起一个空放映（屏幕上什么都不出现）
-            WaitUntil(() => AsInt(TryGetProp(TryGetProp(presentation, "Slides"), "Count")) > 0, 10000, 250);
+            WaitUntil(() => AsInt(TryGetProp(TryGetProp(presentation, "Slides"), "Count")) > 0, 10000, 100);
 
             var settings = TryGetProp(presentation, "SlideShowSettings");
             if (settings is null)
@@ -187,8 +187,10 @@ public sealed class SlideBridge
                     PluginLog.Info("课件续页：Run() 返回空，继续等待放映窗口（WPS 常见）");
                 }
 
+                // 100ms 一轮：PowerPoint/WPS 的放映窗口通常 1~2 秒才出现，越早发现越早点「播到第 N 页」
                 var shown = WaitUntil(
-                    () => AsInt(TryGetProp(TryGetProp(app, "SlideShowWindows"), "Count")) > 0, 9000, 200);
+                    () => AsInt(TryGetProp(TryGetProp(app, "SlideShowWindows"), "Count")) > 0
+                          || TryGetProp(presentation, "SlideShowWindow") is not null, 9000, 100);
 
                 if (!shown)
                 {

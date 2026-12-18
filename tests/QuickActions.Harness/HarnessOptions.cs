@@ -28,6 +28,7 @@ internal sealed class HarnessOptions
     public bool SelfTestEcosystem { get; private set; }
     public string? SlideFile { get; private set; }
     public bool SlideExit { get; private set; }
+    public bool SlideSpeed { get; private set; }
     public string? EcoRoot { get; private set; }
     public int HoldMediaMs { get; private set; } = 9000;
     public bool Backdrop { get; private set; } = true;
@@ -75,6 +76,10 @@ internal sealed class HarnessOptions
 
                 case "--eco-root":
                     if (i + 1 < args.Length) options.EcoRoot = args[++i];
+                    break;
+
+                case "--slide-speed":
+                    options.SlideSpeed = true;
                     break;
 
                 case "--slide-exit":

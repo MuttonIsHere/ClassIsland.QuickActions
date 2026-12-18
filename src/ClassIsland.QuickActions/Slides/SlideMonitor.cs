@@ -1,16 +1,22 @@
-// ─── 课件监听（低频轮询，只在有演示窗口时才碰 COM）────────────────────────
-// 节奏设计（对应"禁止后台空转"）：
-//   · 每 2 秒一次；先用 SuiteDetector 扫窗口（微秒级，无 COM）；
-//   · 只有确认 PowerPoint / WPS 在跑，才去问 COM 要页码；
-//   · 没有演示软件时，整轮只花一次 EnumWindows。
+// ─── 课件监听（自适应轮询）────────────────────────────────────────────────
 //
-// COM 调用放在线程池线程上做（Office 偶发卡顿 100ms+，不能堵 UI）；
-// 结果通过事件回传，由侧边栏编组到 UI 线程。
+// v2.1.5 调速 + 防丢：
+//   旧版固定 2 秒轮询 → 翻页后最多 2 秒界面才更新（体感「很慢」），
+//   而且「翻到第 N 页后立刻退出放映」时，这 2 秒空窗里最后几页可能没写进台账（丢数据）。
 //
-// 页码写入台账加了去重：同一份课件同一页只写一次，避免每 2 秒刷一次磁盘。
+// 现在按状态切换节奏（单次定时器自重排，不重叠）：
+//   · 正在放映     → fast（默认 300ms）—— 翻页几乎即时反映、台账几乎不漏页
+//   · 课件开着未放映 → warm（默认 1200ms）—— 等老师点「放映」时反应也快
+//   · 没有演示软件    → idle（默认 3000ms）—— 空转成本只有一次 EnumWindows（微秒级）
+//
+// 另外：
+//   · 续播成功后立刻把目标页写进台账（不等下一次轮询），并 60ms 后立即补读一次；
+//   · 每轮只做一次 SuiteDetector（微秒级），确认有演示窗口才碰 COM；
+//   · 同一页只写一次磁盘（去重 key = 路径|页码）。
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using ClassIsland.QuickActions.Logging;
 
@@ -22,20 +28,38 @@ public sealed class SlideMonitor : IDisposable
     private readonly SlideLedger _ledger;
     private readonly System.Threading.Timer _timer;
 
+    private readonly int _fastMs;
+    private readonly int _warmMs;
+    private readonly int _idleMs;
+
     private int _busy;
+    private volatile bool _stopped = true;
     private string _lastRememberedKey = string.Empty;
     private int _tickCount;
     private DateTime _lastDiagnosticUtc = DateTime.MinValue;
     private DateTime _lastNoWindowLogUtc = DateTime.MinValue;
+    private SuiteKind _lastSuiteKind = SuiteKind.None;
+    private long _lastPollCostMs;
+    private int _nullReadStreak;
 
     public SlideMonitor(SlideLedger ledger, int intervalMs = 2000)
     {
         _ledger = ledger;
         _timer = new System.Threading.Timer(_ => Poll(), null, Timeout.Infinite, Timeout.Infinite);
-        IntervalMs = Math.Clamp(intervalMs, 800, 10000);
+
+        // intervalMs 作为「课件开着但未放映」的基准节奏；放映中明显更快
+        _warmMs = Math.Clamp(intervalMs, 400, 10000);
+        _fastMs = Math.Clamp(intervalMs / 12, 120, 300);  // 默认 166ms：翻页几乎即时、临退场漏页窗口更小
+        _idleMs = Math.Max(_warmMs * 2, 2500);
     }
 
-    public int IntervalMs { get; }
+    public int IntervalMs => _warmMs;
+
+    /// <summary>放映中的轮询间隔（毫秒），自检/日志用。</summary>
+    public int FastIntervalMs => _fastMs;
+
+    /// <summary>最近一次轮询耗时（毫秒，含 COM 读取），诊断用。</summary>
+    public long LastPollCostMs => Interlocked.Read(ref _lastPollCostMs);
 
     /// <summary>最近一次读到的快照；null = 当前没有可用课件。</summary>
     public SlideSnapshot? Snapshot { get; private set; }
@@ -55,16 +79,28 @@ public sealed class SlideMonitor : IDisposable
     /// <summary>状态变化（可能来自线程池线程，订阅方自己编组）。</summary>
     public event Action? Changed;
 
-    public void Start() => _timer.Change(300, IntervalMs);
+    public void Start()
+    {
+        _stopped = false;
+        _timer.Change(150, Timeout.Infinite);
+    }
 
-    public void Stop() => _timer.Change(Timeout.Infinite, Timeout.Infinite);
+    public void Stop()
+    {
+        _stopped = true;
+        _timer.Change(Timeout.Infinite, Timeout.Infinite);
+    }
 
     private void Poll()
     {
         if (Interlocked.Exchange(ref _busy, 1) == 1)
         {
+            // 上一轮还没跑完（COM 卡了）：稍后再看，绝不并发叠 COM
+            ScheduleNext(80);
             return;
         }
+
+        var sw = Stopwatch.StartNew();
 
         try
         {
@@ -77,6 +113,7 @@ public sealed class SlideMonitor : IDisposable
             }
 
             var suite = SuiteDetector.Detect();
+            _lastSuiteKind = suite.Kind;
 
             if (suite.Kind == SuiteKind.None)
             {
@@ -95,18 +132,17 @@ public sealed class SlideMonitor : IDisposable
                 return;
             }
 
-            // v2.0.1：WPS 不再直接降级。以前这里直接 return「暂不支持」，
-            // 导致用 wpp.exe 讲课的老师永远看不到页码——现在照常走 COM，
-            // 读不到再由下面给出具体原因（Bridge 里也加了 ActivePresentation 兜底）。
-
             var snapshot = _bridge.TrySnapshot(out var error);
             if (snapshot is null)
             {
+                _nullReadStreak++;
                 var reason = string.IsNullOrWhiteSpace(error) ? "暂不支持当前课件" : error;
                 Publish(null, null, $"{suite.DisplayName}：{reason}");
                 LogDiagnostic(suite, reason);
                 return;
             }
+
+            _nullReadStreak = 0;
 
             if (snapshot.Showing && snapshot.CurrentPage > 0)
             {
@@ -126,7 +162,48 @@ public sealed class SlideMonitor : IDisposable
         }
         finally
         {
+            Interlocked.Exchange(ref _lastPollCostMs, sw.ElapsedMilliseconds);
             Interlocked.Exchange(ref _busy, 0);
+            ScheduleNext();
+        }
+    }
+
+    /// <summary>按当前状态排下一轮（单次定时器，不重叠）。</summary>
+    private void ScheduleNext(int? overrideMs = null)
+    {
+        if (_stopped)
+        {
+            return;
+        }
+
+        int delay;
+        if (overrideMs is { } ms)
+        {
+            delay = ms;
+        }
+        else if (Snapshot?.Showing == true)
+        {
+            delay = _fastMs;      // 放映中：快，别让老师等
+        }
+        else if (_lastSuiteKind != SuiteKind.None)
+        {
+            // 课件开着没放映：中等节拍；
+            // 但如果刚还在放映、这一两轮突然读不到（结束放映的过渡瞬间，COM 短暂返回空），
+            // 别直接掉回 warm（1.2 秒），用 400ms 快节奏接住，避免「退出了界面还显示在放映」。
+            delay = _nullReadStreak is > 0 and <= 6 ? Math.Min(_fastMs * 2, 500) : _warmMs;
+        }
+        else
+        {
+            delay = _idleMs;      // 没有演示软件：慢，省 CPU
+        }
+
+        try
+        {
+            _timer.Change(delay, Timeout.Infinite);
+        }
+        catch (ObjectDisposedException)
+        {
+            // 已 Dispose，忽略
         }
     }
 
@@ -144,7 +221,7 @@ public sealed class SlideMonitor : IDisposable
                        "（EnumWindows 未命中 powerpnt / pptview / wpp / kwpp / easinote 等进程或窗口类）");
     }
 
-    /// <summary>课件链路诊断：每 30 秒最多写一条，包含进程名 / 窗口类名 / 结果。</summary>
+    /// <summary>课件链路诊断：每 30 秒最多写一条，包含进程名 / 窗口类名 / 结果 / 轮询耗时。</summary>
     private void LogDiagnostic(SuiteOnScreen suite, string result)
     {
         var now = DateTime.UtcNow;
@@ -155,7 +232,8 @@ public sealed class SlideMonitor : IDisposable
 
         _lastDiagnosticUtc = now;
         PluginLog.Info($"课件诊断：suite={suite.Kind} proc={suite.ProcessName} " +
-                       $"class={suite.WindowClass} title={suite.WindowTitle} → {result}");
+                       $"class={suite.WindowClass} title={suite.WindowTitle} → {result} " +
+                       $"（本轮耗时 {LastPollCostMs}ms，节拍 fast={_fastMs}/warm={_warmMs}/idle={_idleMs}ms）");
     }
 
     private void RememberIfChanged(SlideSnapshot snapshot)
@@ -221,6 +299,7 @@ public sealed class SlideMonitor : IDisposable
         var ok = _bridge.TryResume(snapshot.FilePath, snapshot.FileName, page, out var error);
         if (ok)
         {
+            RememberPageNow(snapshot.FilePath, snapshot.FileName, page, snapshot.TotalPages, snapshot.Suite);
             return $"已从第 {page} 页开始放映";
         }
 
@@ -239,16 +318,38 @@ public sealed class SlideMonitor : IDisposable
         var ok = _bridge.TryResume(record.Path, record.Name, page, out var error);
         if (ok)
         {
+            RememberPageNow(record.Path, record.Name, page, record.TotalPages, record.Suite);
             return $"已从第 {page} 页开始放映";
         }
 
         return string.IsNullOrWhiteSpace(error) ? "续播失败（课件可能未打开）" : $"续播失败：{error}";
     }
 
+    /// <summary>
+    /// 续播成功立刻落账（不等下一轮轮询）：
+    /// 老师刚点「继续」就退出放映的话，目标页也不会丢。
+    /// </summary>
+    private void RememberPageNow(string path, string name, int page, int total, string suite)
+    {
+        try
+        {
+            _lastRememberedKey = $"{path}|{page}";
+            _ledger.Remember(path, name, page, total, suite);
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn("课件续页：续播落账失败（忽略）：" + ex.Message);
+        }
+
+        // 立刻补读一次，让界面马上切到「正在放映第 N 页」
+        ScheduleNext(60);
+    }
+
     public void Dispose()
     {
         try
         {
+            _stopped = true;
             _timer.Dispose();
         }
         catch
