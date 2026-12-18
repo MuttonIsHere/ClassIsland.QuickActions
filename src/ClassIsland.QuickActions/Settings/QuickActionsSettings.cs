@@ -77,7 +77,7 @@ public sealed class QuickActionsSettings
     public double LyricsFontSize { get; set; } = 11.5;
 
     /// <summary>逐字高亮（KTV 效果）：当前行按播放进度从左到右点亮。</summary>
-    public bool EnableKtvHighlight { get; set; }
+    public bool EnableKtvHighlight { get; set; } = true;
 
     /// <summary>对唱分列：识别「男：/女：」标签，男声左对齐、女声右对齐。</summary>
     public bool EnableDuetLayout { get; set; } = true;
@@ -95,7 +95,7 @@ public sealed class QuickActionsSettings
     public bool LyricsCollapsed { get; set; }
 
     /// <summary>界面字体：harmonyos（内置）/ yahei / segoe / custom。</summary>
-    public string FontChoice { get; set; } = "harmonyos";
+    public string FontChoice { get; set; } = "melos";
 
     /// <summary>FontChoice = custom 时使用的系统字体族名（例如 "MiSans"）。</summary>
     public string CustomFontFamily { get; set; } = string.Empty;
@@ -205,10 +205,12 @@ public sealed class QuickActionsSettings
         // 字体选择：只做白名单归一，未知值退回内置 HarmonyOS Sans。
         FontChoice = (FontChoice ?? string.Empty).Trim().ToLowerInvariant() switch
         {
+            "melos" => "melos",
+            "harmonyos" => "melos",   // 旧默认字体不再内置 → 迁到 Melos 同款 Inter + Noto Sans SC
             "yahei" => "yahei",
             "segoe" => "segoe",
             "custom" => "custom",
-            _ => "harmonyos",
+            _ => "melos",
         };
         CustomFontFamily = (CustomFontFamily ?? string.Empty).Trim();
 

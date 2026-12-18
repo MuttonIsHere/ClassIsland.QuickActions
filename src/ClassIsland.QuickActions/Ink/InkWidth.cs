@@ -29,10 +29,10 @@ public static class InkWidth
         _ => 9.0,
     };
 
-    public const double MinRatio = 0.42;
+    public const double MinRatio = 0.36;
 
     /// <summary>速度参考值：达到这个速度时「速度因子」为 0.5（线宽约为基础的 71%）。</summary>
-    public const double SpeedReference = 1.1;
+    public const double SpeedReference = 0.8;
 
     /// <summary>
     /// 算某一点的线宽。
@@ -49,9 +49,9 @@ public static class InkWidth
         // 只有压感"确实存在"时才参与：鼠标/触控笔在无压感硬件上给的是 0.5。
         if (pressure > 0.05 && Math.Abs(pressure - 0.5) > 0.02)
         {
-            width *= 0.65 + 0.7 * pressure;
+            width *= 0.58 + 0.84 * pressure;
         }
 
-        return Math.Clamp(width, baseWidth * 0.35, baseWidth * 1.35);
+        return Math.Clamp(width, baseWidth * 0.32, baseWidth * 1.4);
     }
 }

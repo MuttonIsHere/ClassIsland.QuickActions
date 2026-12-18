@@ -6,40 +6,27 @@
     · ClassIsland.PluginSdk 2.1.0.1：传递引入 ClassIsland.Core 与 Avalonia 11.3.17。
       ExcludeAssets=runtime;native —— 这些程序集由宿主 Default ALC 提供，绝不能复制进插件包。
     · EnableDynamicLoading：插件被宿主 AssemblyLoadContext 动态加载所必需（生成 .deps.json）。
-    · CreateCipx 默认关闭，打包时用 -p:CreateCipx=true 手动开启（避免每次 build 都重写 cipx 目录）。
   -->
   <PropertyGroup>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
-    <!-- 明确最低 Windows 版本，否则 CA1416 会把每个 WinRT 调用都报一遍"仅 Windows 支持" -->
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <AssemblyName>ClassIsland.QuickActions</AssemblyName>
     <RootNamespace>ClassIsland.QuickActions</RootNamespace>
-    <Version>2.1.5.0</Version>
-    <AssemblyVersion>2.1.5.0</AssemblyVersion>
-    <FileVersion>2.1.5.0</FileVersion>
+    <Version>2.2.0.0</Version>
+    <AssemblyVersion>2.2.0.0</AssemblyVersion>
+    <FileVersion>2.2.0.0</FileVersion>
     <EnableDynamicLoading>true</EnableDynamicLoading>
-    <!--
-      模块一需要 Core Audio 的 COM 接口（IMMDeviceEnumerator / IAudioEndpointVolume）。
-      .NET 8 起，非 -windows TFM 的工程默认可能不启用「内置 COM 互操作」，表现为 RCW 建不出来；
-      这一条必须显式打开（ClassSlideSync 1.2.9.2 也踩过同一个坑）。
-    -->
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <CreateCipx Condition="'$(CreateCipx)' == ''">false</CreateCipx>
-    <!-- 仅使用 Avalonia 原生控件，不引入任何第三方 UI 库 -->
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
 
-  <!--
-    ClassIsland.PluginSdk.targets 打包后会再调 PowerShell 7（pwsh）跑 generate-md5.ps1 生成哈希清单，
-    而它在文件顶部用 PropertyGroup 把 PowershellBinaryName 写死成 pwsh —— 在 csproj 里直接赋值会被它盖掉。
-    所以改成「在 CreateCipx 之前用 target 覆盖」，让它落到系统自带的 Windows PowerShell 上（能力足够）。
-  -->
-  <Target Name="QuickActions_UseWindowsPowerShellForCipx"
+  <!-- PluginSdk.targets 默认把打包脚本解释器写死成 pwsh，在 CreateCipx 前覆盖成系统自带解析器 -->
+  <Target Name="QuickActions_UseSystemPSForCipx"
           BeforeTargets="CreateCipx"
           Condition="'$(CreateCipx)' == 'true'">
     <PropertyGroup>
-      <!-- 用绝对路径：某些精简 PATH 环境里 powershell.exe 不在 PATH 上，会直接 9009。 -->
       <PowershellBinaryName>$(SystemRoot)\System32\WindowsPowerShell\v1.0\powershell.exe</PowershellBinaryName>
     </PropertyGroup>
   </Target>
@@ -51,9 +38,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- 内置字体：HarmonyOS Sans SC（Regular / Medium），随程序集嵌入。
-         URI：avares://ClassIsland.QuickActions/Assets/Fonts#HarmonyOS Sans SC -->
-    <AvaloniaResource Include="Assets/Fonts/*.ttf" />
+    <!-- v2.2.0 换 Melos 同款字体（OFL）：Inter（拉丁/数字）+ Noto Sans SC（中文） -->
+    <AvaloniaResource Include="Assets/Fonts/Inter/*.ttf" />
+    <AvaloniaResource Include="Assets/Fonts/Noto/*.ttf" />
   </ItemGroup>
 
   <ItemGroup>

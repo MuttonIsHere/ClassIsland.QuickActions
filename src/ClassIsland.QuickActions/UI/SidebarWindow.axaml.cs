@@ -97,6 +97,7 @@ public partial class SidebarWindow : Window
     private readonly DispatcherTimer? _mediaTimelineTimer;
     private readonly DispatcherTimer _marqueeTimer;
     private readonly TranslateTransform _titleShift = new();
+    private readonly RotateTransform _coverSpin = new();   // Melos 风：播放时黑胶封面缓慢旋转
     private static readonly Regex LyricTokenRegex = new(
         @"[A-Za-z0-9'’]+|\s+|[\u2E80-\u9FFF\u3000-\u303F\uFF00-\uFFEF]",
         RegexOptions.Compiled);
@@ -223,6 +224,8 @@ public partial class SidebarWindow : Window
         _autoPromptTimer.Tick += OnAutoPromptTick;
 
         // 跑马灯的平移变换在代码里挂：XAML 里给 Transform 命名不会生成字段。
+        CoverImage.RenderTransform = _coverSpin;
+        CoverImage.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
         MediaTitleText.RenderTransform = _titleShift;
         MediaTitleText.RenderTransformOrigin = RelativePoint.TopLeft;
         MediaArtistText.RenderTransform = _artistShift;
@@ -1676,7 +1679,7 @@ public partial class SidebarWindow : Window
         _ktvRatioApplied = ratio;
 
         var sung = Lighten(_lastAccent, 0.55);
-        var unsung = Color.FromArgb(0x9A, 0xE4, 0xEE, 0xFA);
+        var unsung = Color.FromArgb(0xCC, 0xE6, 0xEF, 0xFB);   // 已唱/未唱对比拉开但不发虚
 
         var cut = Math.Clamp(ratio, 0, 1);
         var brush = new LinearGradientBrush
@@ -2179,7 +2182,7 @@ public partial class SidebarWindow : Window
         else
         {
             var sung = Lighten(_lastAccent, 0.55);
-            var unsung = Color.FromArgb(0x9A, 0xE4, 0xEE, 0xFA);
+            var unsung = Color.FromArgb(0xCC, 0xE6, 0xEF, 0xFB);   // 已唱/未唱对比拉开但不发虚
             LyricsCurrentText.Foreground = new LinearGradientBrush
             {
                 StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
@@ -2548,6 +2551,12 @@ public partial class SidebarWindow : Window
             _lyrics.AdvanceKtv(Math.Clamp(elapsed, 0, 0.25));
             ApplyKtvBrush();
         }
+
+        // 黑胶旋转：只在播放且有封面时转（1.15°/帧 @ 50ms ≈ 23°/秒，慢而稳）
+        if (_media?.IsPlaying == true && CoverImage.IsVisible)
+        {
+            _coverSpin.Angle = (_coverSpin.Angle + 1.15) % 360;
+        }
     }
 
     private void UpdateAiQuote()
@@ -2607,7 +2616,13 @@ public partial class SidebarWindow : Window
 
         Handle.Background = Gradient(safe, second, horizontal: true);
         TitleAccent.Background = Gradient(Lighten(safe, 0.45), safe, horizontal: false);
-        MediaPlayButton.Background = new SolidColorBrush(Alpha(safe, 0x2A));
+        // Melos 风：主播放键用实色强调圆形，图标颜色按底色明暗自动取深色或白色
+        MediaPlayButton.Background = Gradient(safe, second, horizontal: true);
+        var glyph = Luminance(safe) > 0.56
+            ? new SolidColorBrush(Color.Parse("#0B101B"))
+            : new SolidColorBrush(Color.Parse("#F4F9FF"));
+        MediaPlayIcon.Fill = glyph;
+        MediaPauseIcon.Stroke = glyph;
         SlideResumeButton.Background = new SolidColorBrush(Alpha(safe, 0x2A));
 
         MediaProgressFill.Background = Gradient(safe, second, horizontal: true);

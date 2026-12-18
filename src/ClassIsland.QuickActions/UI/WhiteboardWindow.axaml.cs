@@ -264,24 +264,36 @@ public partial class WhiteboardWindow : Window
             },
         };
 
-        var selected = new SolidColorBrush(Color.Parse("#2A5D9BD6"));
+        // v2.2.0 工具栏选中反馈（老板反馈「选了粗笔没有任何视觉响应」）：
+        // 旧版只换了一个 alpha=0x2A 的极淡底色，几乎看不出来。
+        // 现在：选中 = 明显高亮底色 + 2px 强调描边 + 外圈光晕；未选中恢复默认细边。
         var normal = new SolidColorBrush(Color.Parse("#12FFFFFF"));
+        var ghostBorder = new SolidColorBrush(Color.Parse("#1FFFFFFF"));
 
-        WidthThin.Background = _widthLevel == 0 ? selected : normal;
-        WidthMedium.Background = _widthLevel == 1 ? selected : normal;
-        WidthThick.Background = _widthLevel == 2 ? selected : normal;
+        void Mark(Border button, bool on, Color fill, Color border)
+        {
+            button.Background = on ? new SolidColorBrush(fill) : normal;
+            button.BorderBrush = on ? new SolidColorBrush(border) : ghostBorder;
+            button.BorderThickness = on ? new Thickness(2) : new Thickness(1);
+            button.BoxShadow = on ? BoxShadows.Parse($"0 0 10 0 #{Color.FromArgb(120, border.R, border.G, border.B).ToString()[3..]}") : default;
+        }
 
-        var styleSelected = new SolidColorBrush(Color.Parse("#2AB79CFF"));
-        StyleNormal.Background = _style == InkStyle.Normal ? styleSelected : normal;
-        StyleHighlighter.Background = _style == InkStyle.Highlighter ? styleSelected : normal;
-        StyleChalk.Background = _style == InkStyle.Chalk ? styleSelected : normal;
+        // 粗细：青色高亮
+        Mark(WidthThin, _widthLevel == 0, Color.Parse("#4D6EDCFF"), Color.Parse("#FF9BE7FF"));
+        Mark(WidthMedium, _widthLevel == 1, Color.Parse("#4D6EDCFF"), Color.Parse("#FF9BE7FF"));
+        Mark(WidthThick, _widthLevel == 2, Color.Parse("#4D6EDCFF"), Color.Parse("#FF9BE7FF"));
 
-        var toolSelected = new SolidColorBrush(Color.Parse("#2AF0A83C"));
-        EraserButton.Background = Surface.Tool is InkTool.Eraser or InkTool.SlideEraser ? toolSelected : normal;
+        // 笔型：紫色高亮
+        Mark(StyleNormal, _style == InkStyle.Normal, Color.Parse("#4DB79CFF"), Color.Parse("#FFD3BCFF"));
+        Mark(StyleHighlighter, _style == InkStyle.Highlighter, Color.Parse("#4DB79CFF"), Color.Parse("#FFD3BCFF"));
+        Mark(StyleChalk, _style == InkStyle.Chalk, Color.Parse("#4DB79CFF"), Color.Parse("#FFD3BCFF"));
 
-        ShapeLine.Background = Surface.Tool == InkTool.Line ? selected : normal;
-        ShapeRectangle.Background = Surface.Tool == InkTool.Rectangle ? selected : normal;
-        ShapeEllipse.Background = Surface.Tool == InkTool.Ellipse ? selected : normal;
+        // 橡皮：琥珀色高亮；几何图形：天蓝高亮
+        Mark(EraserButton, Surface.Tool is InkTool.Eraser or InkTool.SlideEraser,
+            Color.Parse("#4DF0A83C"), Color.Parse("#FFFFC46B"));
+        Mark(ShapeLine, Surface.Tool == InkTool.Line, Color.Parse("#4D3D9BEA"), Color.Parse("#FF8FD0FF"));
+        Mark(ShapeRectangle, Surface.Tool == InkTool.Rectangle, Color.Parse("#4D3D9BEA"), Color.Parse("#FF8FD0FF"));
+        Mark(ShapeEllipse, Surface.Tool == InkTool.Ellipse, Color.Parse("#4D3D9BEA"), Color.Parse("#FF8FD0FF"));
 
         UndoButton.Opacity = Surface.CanUndo ? 1.0 : 0.4;
         RedoButton.Opacity = Surface.CanRedo ? 1.0 : 0.4;

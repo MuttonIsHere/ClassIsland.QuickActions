@@ -253,105 +253,173 @@ public sealed class InkCanvas : Control
         StrokesChanged?.Invoke();
     }
 
-    // ── 橡皮 ──────────────────────────────────────────────────────────────
+    // ── 橡皮（局部擦除：只擦掉笔迹里被橡皮扫过的点，剩余部分拆成新笔迹）──
 
     public int EraseAt(Point point)
-    {
-        var removed = CollectAt(point);
-        return ApplyErase(removed);
-    }
+        => EraseByProbes(new[] { point });
 
     /// <summary>
-    /// 滑动擦除：沿「上一点 → 当前点」的整条路径按不超过半径的步长连续采样，
-    /// 手指划过的笔迹整条删除。快速滑动时两帧之间可能跨很远，只测首/中/尾三点会漏擦，
-    /// 所以逐点采样（步长 = 半径的一半，保证相邻采样圆重叠、不留缝）。
+    /// 滑动擦除：沿「上一点 → 当前点」按不大于半径的步长逐点采样，
+    /// 对每条笔迹逐点判断「到最近采样点的距离 ≤ 半径 + 该点半宽」→ 擦掉只擦到的那段；
+    /// 没被扫到的连续段各自重建为一条新笔迹（希沃式局部橡皮，不再整条消失）。
     /// </summary>
     public int EraseAlong(Point from, Point to)
     {
         var dx = to.X - from.X;
         var dy = to.Y - from.Y;
         var distance = Math.Sqrt(dx * dx + dy * dy);
-        var steps = Math.Max(1, (int)Math.Ceiling(distance / Math.Max(1, EraserRadius * 0.5)));
+        var steps = Math.Max(1, (int)Math.Ceiling(distance / Math.Max(1, EraserRadius * 0.4)));
 
-        var hits = new HashSet<IInkItem>();
+        var probes = new List<Point>(steps + 1);
         for (var s = 0; s <= steps; s++)
         {
             var t = (double)s / steps;
-            var probe = new Point(from.X + dx * t, from.Y + dy * t);
-            for (var i = 0; i < _items.Count; i++)
+            probes.Add(new Point(from.X + dx * t, from.Y + dy * t));
+        }
+
+        return EraseByProbes(probes);
+    }
+
+    private int EraseByProbes(IReadOnlyList<Point> probes)
+    {
+        if (probes.Count == 0 || _items.Count == 0)
+        {
+            return 0;
+        }
+
+        var before = new List<IInkItem>(_items);
+        var after = new List<IInkItem>(_items.Count);
+        var touched = 0;
+
+        for (var i = 0; i < _items.Count; i++)
+        {
+            var item = _items[i];
+            if (item is InkStroke stroke)
             {
-                if (!hits.Contains(_items[i]) && _items[i].HitTest(probe, EraserRadius))
+                var samples = stroke.GetSamples();
+                if (samples.Count == 0)
                 {
-                    hits.Add(_items[i]);
+                    continue;
+                }
+
+                // 逐点判断：被扫掉的点从序列里剔除，剩余连续段各自成一条新笔迹
+                var pieces = new List<InkStroke>();
+                var run = new List<(Point Point, double Width)>();
+                var erasedAny = false;
+                var erasedAll = true;
+
+                for (var k = 0; k < samples.Count; k++)
+                {
+                    var (pt, w) = samples[k];
+                    var hit = false;
+                    var tolerance = EraserRadius + w * 0.5;
+
+                    for (var p = 0; p < probes.Count; p++)
+                    {
+                        var q = probes[p];
+                        var ddx = pt.X - q.X;
+                        var ddy = pt.Y - q.Y;
+                        if (ddx * ddx + ddy * ddy <= tolerance * tolerance)
+                        {
+                            hit = true;
+                            break;
+                        }
+                    }
+
+                    if (hit)
+                    {
+                        erasedAny = true;
+                        if (run.Count > 0)
+                        {
+                            var piece = InkStroke.FromSamples(stroke.Color, stroke.BaseWidth, stroke.Style, run);
+                            if (piece is not null)
+                            {
+                                pieces.Add(piece);
+                            }
+
+                            run = new List<(Point, double)>();
+                        }
+                    }
+                    else
+                    {
+                        erasedAll = false;
+                        run.Add((pt, w));
+                    }
+                }
+
+                if (!erasedAny)
+                {
+                    after.Add(item);   // 完全没碰到这条：保持原对象
+                    continue;
+                }
+
+                touched++;
+
+                if (run.Count > 0)
+                {
+                    var tailPiece = InkStroke.FromSamples(stroke.Color, stroke.BaseWidth, stroke.Style, run);
+                    if (tailPiece is not null)
+                    {
+                        pieces.Add(tailPiece);
+                    }
+                }
+
+                // 局部擦除后剩下的段放回原位置（保持叠放顺序不变）
+                foreach (var piece in pieces)
+                {
+                    after.Add(piece);
+                }
+
+                if (!erasedAll && pieces.Count == 0)
+                {
+                    after.Add(item);
+                }
+            }
+            else
+            {
+                // 几何图形（直线/矩形/椭圆）保持整条命中删除：拆边没有好的语义
+                var hit = false;
+                for (var p = 0; p < probes.Count && !hit; p++)
+                {
+                    hit = item.HitTest(probes[p], EraserRadius);
+                }
+
+                if (hit)
+                {
+                    touched++;
+                }
+                else
+                {
+                    after.Add(item);
                 }
             }
         }
 
-        if (hits.Count == 0)
+        if (touched == 0)
         {
             return 0;
         }
 
-        var removed = new List<(int Index, IInkItem Item)>();
-        for (var i = _items.Count - 1; i >= 0; i--)
-        {
-            if (hits.Contains(_items[i]))
-            {
-                removed.Add((i, _items[i]));
-            }
-        }
+        _items.Clear();
+        _items.AddRange(after);
 
-        // 从大到小删，索引不会错乱（removed 本身就是降序）。
-        foreach (var (index, _) in removed)
-        {
-            _items.RemoveAt(index);
-        }
-
-        return ApplyErase(removed);
-    }
-
-    private List<(int Index, IInkItem Item)> CollectAt(Point point)
-    {
-        var removed = new List<(int Index, IInkItem Item)>();
-        for (var i = _items.Count - 1; i >= 0; i--)
-        {
-            if (_items[i].HitTest(point, EraserRadius))
-            {
-                removed.Add((i, _items[i]));
-                _items.RemoveAt(i);
-            }
-        }
-
-        return removed;
-    }
-
-    private int ApplyErase(List<(int Index, IInkItem Item)> removed)
-    {
-        if (removed.Count == 0)
-        {
-            return 0;
-        }
-
+        // 撤销/重做：快照整张列表（引用集合，开销很小），局部擦除也能一步还原
+        var afterSnapshot = new List<IInkItem>(_items);
         PushAction(
             undo: () =>
             {
-                removed.Sort((a, b) => a.Index - b.Index);
-                foreach (var (index, item) in removed)
-                {
-                    _items.Insert(Math.Min(index, _items.Count), item);
-                }
+                _items.Clear();
+                _items.AddRange(before);
             },
             redo: () =>
             {
-                foreach (var (_, item) in removed)
-                {
-                    _items.Remove(item);
-                }
+                _items.Clear();
+                _items.AddRange(afterSnapshot);
             });
 
         StrokesChanged?.Invoke();
         InvalidateVisual();
-        return removed.Count;
+        return touched;
     }
 
     public void Clear()

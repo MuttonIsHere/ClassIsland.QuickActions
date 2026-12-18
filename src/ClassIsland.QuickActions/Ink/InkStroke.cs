@@ -29,9 +29,15 @@ internal sealed class InkChunk
 
     public StreamGeometry? Geometry { get; private set; }
 
+    private bool _geoStart;
+    private bool _geoEnd;
+    private bool _built;
+
     public int Count => _points.Count;
 
     public IReadOnlyList<Point> Points => _points;
+
+    public IReadOnlyList<double> Widths => _widths;
 
     public Point First => _points[0];
 
@@ -48,9 +54,9 @@ internal sealed class InkChunk
         Geometry = null;
     }
 
-    public StreamGeometry? GetGeometry()
+    public StreamGeometry? GetGeometry(bool taperStart = false, bool taperEnd = false)
     {
-        if (Geometry is not null)
+        if (_built && Geometry is not null && _geoStart == taperStart && _geoEnd == taperEnd)
         {
             return Geometry;
         }
@@ -60,12 +66,19 @@ internal sealed class InkChunk
             return null;
         }
 
-        Geometry = Build(_points, _widths);
+        _geoStart = taperStart;
+        _geoEnd = taperEnd;
+        _built = true;
+        Geometry = Build(_points, _widths, taperStart, taperEnd);
         return Geometry;
     }
 
-    public void Draw(DrawingContext context, IBrush brush, IPen? edgePen = null)
+    public void Draw(DrawingContext context, IBrush brush, IPen? edgePen = null,
+        bool taperStart = false, bool taperEnd = false)
     {
+        var w0 = _widths[0] * (taperStart ? TaperStartFactor : 1.0);
+        var wN = _widths[^1] * (taperEnd ? TaperEndFactor : 1.0);
+
         if (_points.Count == 1)
         {
             if (edgePen is not null)
@@ -77,7 +90,7 @@ internal sealed class InkChunk
             return;
         }
 
-        var geometry = GetGeometry();
+        var geometry = GetGeometry(taperStart, taperEnd);
         if (geometry is not null)
         {
             // 粉笔：先描一圈淡灰边，再盖近白主线 —— 白底可见、黑底也有质感。
@@ -91,19 +104,59 @@ internal sealed class InkChunk
 
         if (edgePen is not null)
         {
-            context.DrawEllipse(null, edgePen, _points[0], _widths[0] / 2 + 0.6, _widths[0] / 2 + 0.6);
-            context.DrawEllipse(null, edgePen, _points[^1], _widths[^1] / 2 + 0.6, _widths[^1] / 2 + 0.6);
+            context.DrawEllipse(null, edgePen, _points[0], w0 / 2 + 0.6, w0 / 2 + 0.6);
+            context.DrawEllipse(null, edgePen, _points[^1], wN / 2 + 0.6, wN / 2 + 0.6);
         }
 
-        context.DrawEllipse(brush, null, _points[0], _widths[0] / 2, _widths[0] / 2);
-        context.DrawEllipse(brush, null, _points[^1], _widths[^1] / 2, _widths[^1] / 2);
+        context.DrawEllipse(brush, null, _points[0], w0 / 2, w0 / 2);
+        context.DrawEllipse(brush, null, _points[^1], wN / 2, wN / 2);
     }
 
-    private static StreamGeometry Build(IReadOnlyList<Point> points, IReadOnlyList<double> widths)
+    /// <summary>起笔/收笔收锋的比例（希沃式笔锋）。</summary>
+    private const double TaperStartFactor = 0.34;
+    private const double TaperEndFactor = 0.28;
+
+    /// <summary>收锋长度（DIP）：从端点往里多少像素逐渐恢复全宽。</summary>
+    private const double TaperLength = 11.0;
+
+    private static StreamGeometry Build(IReadOnlyList<Point> points, IReadOnlyList<double> widths,
+        bool taperStart, bool taperEnd)
     {
         var n = points.Count;
         var left = new Point[n];
         var right = new Point[n];
+
+        // ── 收锋：按累计弧长把首尾两段压细（三次平滑，不是线性生硬）──
+        double[]? effectiveWidths = null;
+        if (n > 1 && (taperStart || taperEnd))
+        {
+            var cum = new double[n];
+            for (var i = 1; i < n; i++)
+            {
+                cum[i] = cum[i - 1] + Math.Sqrt(
+                    Math.Pow(points[i].X - points[i - 1].X, 2) + Math.Pow(points[i].Y - points[i - 1].Y, 2));
+            }
+
+            var total = cum[n - 1];
+            effectiveWidths = new double[n];
+            for (var i = 0; i < n; i++)
+            {
+                var factor = 1.0;
+                if (taperStart)
+                {
+                    var t = Math.Clamp(cum[i] / TaperLength, 0, 1);
+                    factor = Math.Min(factor, TaperStartFactor + (1 - TaperStartFactor) * (t * t * (3 - 2 * t)));
+                }
+
+                if (taperEnd)
+                {
+                    var t = Math.Clamp((total - cum[i]) / TaperLength, 0, 1);
+                    factor = Math.Min(factor, TaperEndFactor + (1 - TaperEndFactor) * (t * t * (3 - 2 * t)));
+                }
+
+                effectiveWidths[i] = widths[i] * factor;
+            }
+        }
 
         for (var i = 0; i < n; i++)
         {
@@ -117,7 +170,7 @@ internal sealed class InkChunk
                 ? new Vector(1, 0)
                 : new Vector(-dy / length, dx / length);
 
-            var half = widths[i] / 2;
+            var half = (effectiveWidths?[i] ?? widths[i]) / 2;
             left[i] = points[i] + normal * half;
             right[i] = points[i] - normal * half;
         }
@@ -125,6 +178,11 @@ internal sealed class InkChunk
         var geometry = new StreamGeometry();
         using (var ctx = geometry.Open())
         {
+            // 关键（白洞 Bug）：自相交/回折的变宽多边形必须用 NonZero。
+            // 默认 EvenOdd 会把「线条重叠/绕回来」的重叠区挖成空洞 → 白底上看起来就是
+            // 重叠部分错误地变成白色。NonZero 下重叠仍算「在内部」，实心不变。
+            ctx.SetFillRule(FillRule.NonZero);
+
             ctx.BeginFigure(left[0], isFilled: true);
             for (var i = 0; i < n - 1; i++)
             {
@@ -220,11 +278,12 @@ public sealed class InkStroke : IInkItem
 
     public void Draw(DrawingContext context)
     {
+        var last = _chunks.Count - 1;
         if (Style == InkStyle.Chalk)
         {
             for (var i = 0; i < _chunks.Count; i++)
             {
-                _chunks[i].Draw(context, Brush, ChalkEdgePen);
+                _chunks[i].Draw(context, Brush, ChalkEdgePen, taperStart: i == 0, taperEnd: i == last);
             }
 
             return;
@@ -232,8 +291,70 @@ public sealed class InkStroke : IInkItem
 
         for (var i = 0; i < _chunks.Count; i++)
         {
-            _chunks[i].Draw(context, Brush);
+            _chunks[i].Draw(context, Brush, null, taperStart: i == 0, taperEnd: i == last);
         }
+    }
+
+    /// <summary>
+    /// 扁平化采样点（局部擦除用）。块之间本来有个重复的衔接点，这里去重后再返回。
+    /// </summary>
+    public List<(Point Point, double Width)> GetSamples()
+    {
+        var samples = new List<(Point Point, double Width)>(PointCount);
+        foreach (var chunk in _chunks)
+        {
+            for (var i = 0; i < chunk.Count; i++)
+            {
+                var p = chunk.Points[i];
+                var w = chunk.Widths[i];
+                if (samples.Count > 0)
+                {
+                    var last = samples[^1].Point;
+                    if (Math.Abs(last.X - p.X) < 0.01 && Math.Abs(last.Y - p.Y) < 0.01)
+                    {
+                        continue;   // 块间衔接的重复点
+                    }
+                }
+
+                samples.Add((p, w));
+            }
+        }
+
+        return samples;
+    }
+
+    /// <summary>局部擦除后把剩余的一段采样点重建为一条完整笔迹（保留颜色/笔型/基础宽度）。</summary>
+    public static InkStroke? FromSamples(Color color, double baseWidth, InkStyle style,
+        IReadOnlyList<(Point Point, double Width)> samples)
+    {
+        if (samples.Count == 0)
+        {
+            return null;
+        }
+
+        var stroke = new InkStroke(color, baseWidth, samples[0].Point, samples[0].Width, style);
+        for (var i = 1; i < samples.Count; i++)
+        {
+            stroke.AppendRaw(samples[i].Point, samples[i].Width);
+        }
+
+        stroke.PointCount = samples.Count;
+        stroke.Finish();
+        return stroke;
+    }
+
+    private void AppendRaw(Point point, double width)
+    {
+        if (_tail.Count >= ChunkSize)
+        {
+            var carryWidth = _tail.LastWidth;
+            var lastPoint = _tail.Last;
+            _tail = new InkChunk();
+            _tail.Add(lastPoint, carryWidth);
+            _chunks.Add(_tail);
+        }
+
+        _tail.Add(point, width);
     }
 
     public bool HitTest(Point point, double radius)

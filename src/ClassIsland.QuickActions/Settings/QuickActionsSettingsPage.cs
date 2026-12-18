@@ -294,7 +294,7 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
         panel.Children.Add(Field("外观", _glassCheck, "关掉后是不透明深色底，最省显存。"));
 
         _fontChoiceBox = new ComboBox { MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Left };
-        _fontChoiceBox.Items.Add("内置 HarmonyOS Sans SC（推荐）");
+        _fontChoiceBox.Items.Add("Melos 同款：Inter + Noto Sans SC（推荐）");
         _fontChoiceBox.Items.Add("系统 微软雅黑 UI");
         _fontChoiceBox.Items.Add("系统 Segoe UI（英文数字更精致）");
         _fontChoiceBox.Items.Add("自定义字体名");
@@ -305,7 +305,7 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
             HorizontalAlignment = HorizontalAlignment.Left,
         };
         panel.Children.Add(Field("界面字体", StackWith(_fontChoiceBox, _fontCustomBox),
-            "内置的 HarmonyOS Sans SC 随插件一起嵌入（约 16MB），不依赖系统。字体名填错不会崩，会自动退回系统字体。"));
+            "默认改用 Melos 播放器同款字体栈：Inter（拉丁/数字）+ Noto Sans SC（中文），随插件嵌入、不依赖系统。字体名填错不会崩，会自动退回系统字体。"));
 
         _themeModeBox = new ComboBox { MinWidth = 220, HorizontalAlignment = HorizontalAlignment.Left };
         _themeModeBox.Items.Add("跟随封面（莫奈取色）");
@@ -772,7 +772,7 @@ public sealed class QuickActionsSettingsPage : SettingsPageBase
             1 => "yahei",
             2 => "segoe",
             3 => "custom",
-            _ => "harmonyos",
+            _ => "melos",
         };
         if (!string.IsNullOrWhiteSpace(_fontCustomBox?.Text))
         {

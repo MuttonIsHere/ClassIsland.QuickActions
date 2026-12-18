@@ -292,7 +292,10 @@
 
                         <!-- 封面 + 歌名/歌手（跑马灯） + 歌词 -->
                         <Grid ColumnDefinitions="Auto,*,Auto">
-                          <Border Width="56" Height="56" CornerRadius="9" ClipToBounds="True" Background="#1FFFFFFF">
+                          <!-- v2.2.0 Melos 风：圆形黑胶封面，播放时缓慢旋转（唱片纹 + 中心轴孔） -->
+                          <Border Width="60" Height="60" CornerRadius="30" ClipToBounds="True"
+                                  Background="#0B0F16" BorderBrush="#33455C" BorderThickness="1.5"
+                                  BoxShadow="0 3 12 0 #66000000">
                             <Grid>
                               <Path x:Name="CoverPlaceholder"
                                     Data="M5,7 H19 V17 H5 Z M8,14 L11,10.5 L13.5,13.5 L15.5,11.5 L19,15"
@@ -300,6 +303,16 @@
                                     Stretch="Uniform" Width="22" Height="22"
                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
                               <Image x:Name="CoverImage" Stretch="UniformToFill" IsVisible="False" />
+                              <!-- 黑胶外圈压暗 + 内圈唱片高光 -->
+                              <Ellipse IsHitTestVisible="False" Stroke="#66000000" StrokeThickness="4"
+                                       Margin="1" />
+                              <Ellipse IsHitTestVisible="False" Stroke="#33FFFFFF" StrokeThickness="1"
+                                       Margin="7" />
+                              <!-- 中心轴孔 -->
+                              <Ellipse Width="8" Height="8" Fill="#0B0F16" Stroke="#3A4A5E" StrokeThickness="1"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                              <Ellipse Width="2.5" Height="2.5" Fill="#8FA6BC"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
                             </Grid>
                           </Border>
 
@@ -340,37 +353,38 @@
                           </Border>
                           <Grid ColumnDefinitions="Auto,*,Auto">
                             <TextBlock x:Name="MediaPositionText" Text="0:00" FontSize="9.5"
-                                       FontFamily="Consolas, Segoe UI" FontWeight="Light"
-                                       Foreground="#7E96AE" Opacity="0.7" />
+                                       FontWeight="Normal" Foreground="#7E96AE" Opacity="0.72" />
                             <TextBlock Grid.Column="2" x:Name="MediaDurationText" Text="0:00" FontSize="9.5"
-                                       FontFamily="Consolas, Segoe UI" FontWeight="Light"
-                                       Foreground="#7E96AE" Opacity="0.7" />
+                                       FontWeight="Normal" Foreground="#7E96AE" Opacity="0.72" />
                           </Grid>
                         </StackPanel>
 
                         <!-- 控制行：上一首 / 播放 / 下一首（循环、音量都交给系统）；整组居中 -->
-                        <Grid ColumnDefinitions="Auto,Auto,Auto" HorizontalAlignment="Center">
-                          <Border x:Name="MediaPrevButton" Width="44" Height="34" CornerRadius="9"
-                                  Background="#14FFFFFF" Cursor="Hand" Margin="0,0,4,0"
+                        <Grid ColumnDefinitions="Auto,Auto,Auto" HorizontalAlignment="Center"
+                              VerticalAlignment="Center">
+                          <Border x:Name="MediaPrevButton" Width="38" Height="38" CornerRadius="19"
+                                  Background="#14FFFFFF" Cursor="Hand" Margin="0,0,10,0"
                                   PointerPressed="OnMediaPreviousPressed" ToolTip.Tip="上一首">
                             <Path Data="M7,6 V18 M18,6 L9,12 L18,18" Stroke="#CFE3F5" StrokeThickness="1.8"
                                   StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform"
                                   Width="15" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
                           </Border>
-                          <Border Grid.Column="1" x:Name="MediaPlayButton" Width="52" Height="34" CornerRadius="9"
-                                  Background="#2A3D9BEA" Cursor="Hand" Margin="0,0,4,0"
+                          <!-- 主播放键：Melos 式纯色圆形强调（底色由封面主色驱动，图标深色高对比） -->
+                          <Border Grid.Column="1" x:Name="MediaPlayButton" Width="46" Height="46" CornerRadius="23"
+                                  Background="#3D9BEA" Cursor="Hand" Margin="0,0,10,0"
+                                  BoxShadow="0 3 14 0 #553D9BEA"
                                   PointerPressed="OnMediaPlayPressed" ToolTip.Tip="播放 / 暂停">
                             <Grid>
-                              <Path x:Name="MediaPlayIcon" Data="M8,5 L19,12 L8,19 Z" Fill="#EAF3FF"
-                                    Stretch="Uniform" Width="13" Height="13"
+                              <Path x:Name="MediaPlayIcon" Data="M8,5 L19,12 L8,19 Z" Fill="#0B101B"
+                                    Stretch="Uniform" Width="14" Height="14" Margin="2,0,0,0"
                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
-                              <Path x:Name="MediaPauseIcon" Data="M8,5 V19 M16,5 V19" Stroke="#EAF3FF"
-                                    StrokeThickness="2.2" StrokeLineCap="Round" IsVisible="False"
-                                    Stretch="Uniform" Width="13" Height="13"
+                              <Path x:Name="MediaPauseIcon" Data="M8,5 V19 M16,5 V19" Stroke="#0B101B"
+                                    StrokeThickness="2.4" StrokeLineCap="Round" IsVisible="False"
+                                    Stretch="Uniform" Width="14" Height="14"
                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                           </Border>
-                          <Border Grid.Column="2" x:Name="MediaNextButton" Width="44" Height="34" CornerRadius="9"
+                          <Border Grid.Column="2" x:Name="MediaNextButton" Width="38" Height="38" CornerRadius="19"
                                   Background="#14FFFFFF" Cursor="Hand"
                                   PointerPressed="OnMediaNextPressed" ToolTip.Tip="下一首">
                             <Path Data="M17,6 V18 M6,6 L15,12 L6,18" Stroke="#CFE3F5" StrokeThickness="1.8"
@@ -422,13 +436,13 @@
                                 </Transitions>
                               </StackPanel.Transitions>
                               <TextBlock x:Name="LyricsPrevText" Text="" FontSize="9.2" FontWeight="Light"
-                                         Foreground="#A9BFD3" Opacity="0.6"
+                                         Foreground="#9FB6CC" Opacity="0.52"
                                          TextWrapping="Wrap" MaxLines="2" />
                               <TextBlock x:Name="LyricsCurrentText" Text="正在匹配歌词…" FontSize="11.5"
-                                         FontWeight="Normal" Foreground="#F4F9FF"
+                                         FontWeight="Medium" Foreground="#F4F9FF"
                                          TextWrapping="Wrap" MaxLines="4" />
                               <TextBlock x:Name="LyricsNextText" Text="" FontSize="9.2" FontWeight="Light"
-                                         Foreground="#A9BFD3" Opacity="0.6"
+                                         Foreground="#9FB6CC" Opacity="0.52"
                                          TextWrapping="Wrap" MaxLines="2" />
                               <TextBlock x:Name="LyricsTransText" Text="" IsVisible="False"
                                          FontSize="9.2" FontWeight="Light" Foreground="#A6C6E4" Opacity="0.78"
@@ -612,7 +626,7 @@
                     ToolTip.Tip="切换停靠边（会记住）">
               <TextBlock x:Name="DockChipLabel" Text="停靠 左侧" FontSize="10" Foreground="#9DB4C9" />
             </Border>
-            <TextBlock Grid.Column="2" Text="v2.1.5" FontSize="9" LetterSpacing="0.5"
+            <TextBlock Grid.Column="2" Text="v2.2.0" FontSize="9" LetterSpacing="0.5"
                        Foreground="#41586C" Opacity="0.85" VerticalAlignment="Center" />
           </Grid>
         </Grid>

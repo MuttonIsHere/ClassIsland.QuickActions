@@ -82,10 +82,22 @@ internal sealed class HarnessApp : Application
         canvas.SetWidthLevel(1);
         HarnessLog.Write("③ 细/中/粗三档已绘制（绿色三行）");
 
-        // ④ 点擦：在最后一条（粗）上擦一刀，验证命中
+        // ④ 局部擦除：橡皮划过黑色 S 笔画中段（x≈240 竖着扫过）→ 应只挖掉中间一段、分成两截
         var before = canvas.ItemCount;
-        var erased = canvas.EraseAt(new Point(200, 500));
-        HarnessLog.Write($"④ 点擦 (200,500) → 擦掉 {erased} 条（原有 {before} 条，现 {canvas.ItemCount} 条）");
+        var hitCount = canvas.EraseAlong(new Point(238, 222), new Point(238, 302));
+        HarnessLog.Write($"④ 局部擦除：横切黑 S 中段 → 命中 {hitCount} 条，原 {before} 条 → 现 {canvas.ItemCount} 条（拆成两截应 +1）");
+
+        // ⑤ 回折自交（白洞回归）：先向右画，再折返压在同一高度重叠一段（NonZero 填充下不能出现白色空洞）
+        canvas.SetColor(Color.Parse("#7A1FA2"));
+        canvas.SetWidthLevel(2);
+        var loopPts = new List<Point>();
+        var loopTimes = new List<double>();
+        double lx = 60, lt = 0;
+        for (var i = 0; i < 40; i++) { loopPts.Add(new Point(lx, 560)); loopTimes.Add(lt); lx += 6; lt += 16; }
+        for (var i = 0; i < 25; i++) { loopPts.Add(new Point(lx, 564)); loopTimes.Add(lt); lx -= 6; lt += 16; }
+        canvas.FeedSyntheticStroke(loopPts, loopTimes, 0.5);
+        canvas.SetWidthLevel(1);
+        HarnessLog.Write("⑤ 回折自交笔画已绘制（紫色，560 处来回重叠）");
 
         root.Measure(new Size(width, height));
         root.Arrange(new Rect(0, 0, width, height));
