@@ -394,7 +394,11 @@ public sealed class EcosystemService : IDisposable
                 continue;
             }
 
-            var lunar = s.TryGetProperty("IsLunar", out var l) && l.ValueKind == JsonValueKind.True;
+            // BirthdayPlus 实际落盘是小写字段名：students / name / birthday / isLunar
+            // （2026-12 实测 49 人的 birthday.json）——大小写都要认。
+            var lunar = (s.TryGetProperty("IsLunar", out var l) && l.ValueKind == JsonValueKind.True)
+                        || (s.TryGetProperty("isLunar", out var l2) && l2.ValueKind == JsonValueKind.True)
+                        || (s.TryGetProperty("islunar", out var l3) && l3.ValueKind == JsonValueKind.True);
             list.Add((name.Trim(), birthday.Trim(), lunar));
         }
 

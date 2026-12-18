@@ -48,6 +48,13 @@ public static class SuiteDetector
     /// <summary>希沃白板窗口类名。</summary>
     private static readonly string[] SeewoClasses = { "easinote", "seewo" };
 
+    /// <summary>辅助/浮层类窗口：不是主窗口，命中会被忽略（避免日志里出现 Net UI Tool Window 这种假信息）。</summary>
+    private static readonly string[] IgnoredClasses =
+    {
+        "net ui tool window", "tooltips_class32", "sysshadow", "gdi+ window",
+        "msctls_statusbar32", "ime", "cicerouiwndframe",
+    };
+
     /// <summary>屏幕上是否有演示软件窗口。没有返回 Kind=None。</summary>
     public static SuiteOnScreen Detect()
     {
@@ -55,6 +62,7 @@ public static class SuiteDetector
         var bestProcess = string.Empty;
         var bestClass = string.Empty;
         var bestTitle = string.Empty;
+        var bestScore = 0;   // 2 = 类名直接命中，1 = 进程名兜底
 
         try
         {
@@ -75,19 +83,32 @@ public static class SuiteDetector
                 var className = GetClassName(hWnd);
                 var title = NativeMethods.GetWindowTitle(hWnd);
 
-                var kind = Classify(process, className, title);
+                var lowerClass = (className ?? string.Empty).ToLowerInvariant();
+                foreach (var ignored in IgnoredClasses)
+                {
+                    if (lowerClass.Contains(ignored, StringComparison.Ordinal))
+                    {
+                        return true;   // 辅助窗口：跳过，别拿它当主窗口信息
+                    }
+                }
+
+                var kind = Classify(process, className, title, out var score);
                 if (kind == SuiteKind.None)
                 {
                     return true;
                 }
 
-                // 优先级：PowerPoint > WPS > 希沃（同时开着时以真正的幻灯片软件为准）
-                if (kind < best || best == SuiteKind.None)
+                // 类名命中优先于进程名兜底；同类里也优先带标题的像样主窗口
+                var better = best == SuiteKind.None
+                             || kind < best
+                             || (kind == best && score > bestScore);
+                if (better)
                 {
                     best = kind;
                     bestProcess = process;
                     bestClass = className;
                     bestTitle = title;
+                    bestScore = score;
                 }
 
                 return true;
@@ -108,15 +129,18 @@ public static class SuiteDetector
     }
 
     /// <summary>类名优先，进程名兜底（并且排除 WPS 常驻进程）。</summary>
-    private static SuiteKind Classify(string processName, string className, string title)
+    private static SuiteKind Classify(string? processName, string? className, string? title, out int score)
     {
+        score = 1;
         var p = (processName ?? string.Empty).ToLowerInvariant();
         var c = (className ?? string.Empty).ToLowerInvariant();
+        title ??= string.Empty;
 
         foreach (var token in PowerPointClasses)
         {
             if (c.Contains(token, StringComparison.Ordinal))
             {
+                score = 2;
                 return SuiteKind.PowerPoint;
             }
         }
@@ -125,6 +149,7 @@ public static class SuiteDetector
         {
             if (c.Contains(token, StringComparison.Ordinal))
             {
+                score = 2;
                 return SuiteKind.Wps;
             }
         }
@@ -133,6 +158,7 @@ public static class SuiteDetector
         {
             if (c.Contains(token, StringComparison.Ordinal))
             {
+                score = 2;
                 return SuiteKind.Seewo;
             }
         }
@@ -162,6 +188,7 @@ public static class SuiteDetector
             && (title.Contains(".ppt", StringComparison.OrdinalIgnoreCase)
                 || title.Contains("WPS", StringComparison.OrdinalIgnoreCase)))
         {
+            score = 2;
             return SuiteKind.Wps;
         }
 

@@ -226,6 +226,21 @@ internal sealed class HarnessApp : Application
                 ? $"LIVE-4 续播后快照：null（{afterError}）"
                 : $"LIVE-4 续播后快照：第 {after.CurrentPage}/{after.TotalPages} 页 放映={after.Showing} 路线={after.Route} " +
                   $"→ {(after.CurrentPage == targetPage ? "PASS" : "MISMATCH")}");
+
+            // 已在放映再跳一次（直接 GotoSlide 分支）
+            var liveOk2 = bridge.TryResume(after?.FilePath ?? liveFile, Path.GetFileName(liveFile), 5, out var resumeError2);
+            System.Threading.Thread.Sleep(800);
+            var after2 = bridge.TrySnapshot(out var afterError2);
+            HarnessLog.Write($"LIVE-5 放映中再跳到第 5 页：ok={liveOk2} 提示=「{resumeError2}」 快照=" +
+                             (after2 is null ? $"null（{afterError2}）" : $"第 {after2.CurrentPage}/{after2.TotalPages} 页") +
+                             $" → {(liveOk2 && after2?.CurrentPage == 5 ? "PASS" : "MISMATCH")}");
+
+            // 收尾：结束放映，保持机器干净
+            var exitOk = bridge.TryExitShow(out var exitErr);
+            System.Threading.Thread.Sleep(1200);
+            var afterExit2 = bridge.TrySnapshot(out _);
+            HarnessLog.Write($"LIVE-6 结束放映：ok={exitOk} 提示=「{exitErr}」 快照=" +
+                             (afterExit2 is null ? "null" : $"第 {afterExit2.CurrentPage}/{afterExit2.TotalPages} 页 放映={afterExit2.Showing}"));
         }
 
         // 6) 台账坏文件留档
@@ -807,6 +822,18 @@ internal sealed class HarnessApp : Application
         if (options.SelfTestEcosystem)
         {
             Task.Run(() => RunEcosystemSelfTest());
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
+        if (options.EcoRoot is not null)
+        {
+            var eco = new ClassIsland.QuickActions.Services.EcosystemService(options.EcoRoot);
+            HarnessLog.Write("ECO-ROOT " + eco.Diagnostics);
+            HarnessLog.Write(eco.NextBirthday is null
+                ? "ECO-ROOT 生日：无（未读到或全是农历）"
+                : $"ECO-ROOT 生日：{eco.NextBirthday.Name} 下次 {eco.NextBirthday.Date:yyyy-MM-dd} 还有 {eco.NextBirthday.DaysLeft} 天");
+            Dispatcher.UIThread.Post(ShutdownApp);
             base.OnFrameworkInitializationCompleted();
             return;
         }
