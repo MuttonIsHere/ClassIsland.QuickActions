@@ -31,6 +31,7 @@ internal sealed class HarnessOptions
     public bool SelfTestScreenshot { get; private set; }
     public bool SelfTestMuteGuard { get; private set; }
     public bool SelfTestSlide { get; private set; }
+    public bool SelfTestSeewo { get; private set; }
     public bool SelfTestEcosystem { get; private set; }
     public string? SlideFile { get; private set; }
     public bool SlideExit { get; private set; }
@@ -102,6 +103,9 @@ internal sealed class HarnessOptions
 
                 case "--selftest-slide":
                     options.SelfTestSlide = true;
+                    break;
+                case "--selftest-seewo":
+                    options.SelfTestSeewo = true;
                     break;
                 case "--selftest-mute-guard":
                     options.SelfTestMuteGuard = true;

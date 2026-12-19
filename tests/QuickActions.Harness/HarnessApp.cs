@@ -305,6 +305,98 @@ internal sealed class HarnessApp : Application
         Dispatcher.UIThread.Post(ShutdownApp);
     }
 
+    // ══ 希沃白板 MCP 自检（mock 服务端）：读状态 → 跳页 → 编辑态自动切授课 → SSE 解析 ══
+    private static void RunSeewoSelfTest()
+    {
+        HarnessLog.Write("== 希沃白板 MCP 自检（mock）==");
+        var root = Path.Combine(Path.GetTempPath(), "qa-seewo-" + Guid.NewGuid().ToString("N")[..6]);
+        var oldAppData = Environment.GetEnvironmentVariable("APPDATA");
+        var pass = true;
+
+        try
+        {
+            using var mock = new MockSeewoServer();
+            var configDir = Path.Combine(root, "Seewo", "SeewoAIVoiceAssistant", "McpServers");
+            Directory.CreateDirectory(configDir);
+            File.WriteAllText(Path.Combine(configDir, "EasiNote.mcp.json"),
+                "{\"mcpServers\":{\"easinote\":{\"url\":\"" + mock.Url + "\",\"pid\":0}}}",
+                new System.Text.UTF8Encoding(false));
+            Environment.SetEnvironmentVariable("APPDATA", root);
+
+            using var bridge = new ClassIsland.QuickActions.Slides.SeewoBridge();
+
+            // 1) 显示态读状态
+            var st = bridge.GetState();
+            var ok1 = st.Found && st.Showing && st.Title == MockSeewoServer.CoursewareName
+                      && st.Current == 4 && st.SlideCount == 12 && st.WorkingMode == "Display"
+                      && st.ShellId == MockSeewoServer.ShellId;
+            pass &= ok1;
+            HarnessLog.Write($"SEEWO-1 状态：found={st.Found} showing={st.Showing} title=「{st.Title}」 page={st.Current}/{st.SlideCount} " +
+                             $"mode={st.WorkingMode} shell={st.ShellId} → {(ok1 ? "PASS" : "FAIL")}  diag={st.Diag}");
+
+            // 2) 显示态跳页（经 SSE 响应解析）
+            var err = bridge.GotoSlide(7);
+            var ok2 = err.Length == 0 && mock.CurrentPage == 7;
+            pass &= ok2;
+            HarnessLog.Write($"SEEWO-2 GotoSlide(7)：err=「{err}」 mock.current={mock.CurrentPage} → {(ok2 ? "PASS" : "FAIL")}");
+
+            // 缓存 500ms 后再读
+            Thread.Sleep(650);
+            st = bridge.GetState();
+            var ok3 = st.Current == 7;
+            pass &= ok3;
+            HarnessLog.Write($"SEEWO-3 缓存过期后重读：page={st.Current} → {(ok3 ? "PASS" : "FAIL")}");
+
+            // 3) 编辑态：Showing=false；GotoSlide 应先 en_goto_app_ui(Display) 再跳页
+            mock.Mode = "Edit";
+            Thread.Sleep(650);
+            st = bridge.GetState();
+            var ok4 = st.Found && !st.Showing && st.WorkingMode == "Edit";
+            pass &= ok4;
+            HarnessLog.Write($"SEEWO-4 编辑态：showing={st.Showing} mode={st.WorkingMode} → {(ok4 ? "PASS" : "FAIL")}");
+
+            err = bridge.GotoSlide(3);
+            var ok5 = err.Length == 0 && mock.Mode == "Display" && mock.CurrentPage == 3;
+            pass &= ok5;
+            HarnessLog.Write($"SEEWO-5 编辑态跳页：err=「{err}」 mock.mode={mock.Mode} mock.current={mock.CurrentPage} → {(ok5 ? "PASS" : "FAIL")}");
+
+            // 4) 页数夹紧 + 页面解析
+            Thread.Sleep(650);
+            st = bridge.GetState();
+            var ok6 = st.Showing && st.Current == 3 && st.SlideCount == 12;
+            pass &= ok6;
+            HarnessLog.Write($"SEEWO-6 切回授课后再读：showing={st.Showing} page={st.Current}/{st.SlideCount} → {(ok6 ? "PASS" : "FAIL")}");
+
+            var ok7 = mock.InitializeCount >= 1 && mock.LastError is null or "";
+            pass &= ok7;
+            HarnessLog.Write($"SEEWO-7 握手：initialize 次数={mock.InitializeCount} 请求总数={mock.Requests} lastError={mock.LastError ?? "(none)"} → {(ok7 ? "PASS" : "FAIL")}");
+
+            HarnessLog.Write($"SEEWO-RESULT {(pass ? "ALL_PASS" : "HAS_FAIL")}");
+        }
+        catch (Exception ex)
+        {
+            HarnessLog.Write("SEEWO-EXCEPTION " + ex.GetType().Name + ": " + ex.Message);
+            HarnessLog.Write("SEEWO-RESULT HAS_FAIL");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("APPDATA", oldAppData);
+            try
+            {
+                if (Directory.Exists(root))
+                {
+                    Directory.Delete(root, true);
+                }
+            }
+            catch
+            {
+                // 忽略
+            }
+        }
+
+        ShutdownApp();
+    }
+
     private static void RunSlideSelfTest()
     {
         HarnessLog.Write("== 课件续页自检 ==");
@@ -1134,6 +1226,13 @@ internal sealed class HarnessApp : Application
             HarnessLog.Write($"SLIDE_EXIT ok={ok} 提示=「{err}」");
             base.OnFrameworkInitializationCompleted();
             Dispatcher.UIThread.Post(ShutdownApp);
+            return;
+        }
+
+        if (options.SelfTestSeewo)
+        {
+            Task.Run(() => RunSeewoSelfTest());
+            base.OnFrameworkInitializationCompleted();
             return;
         }
 

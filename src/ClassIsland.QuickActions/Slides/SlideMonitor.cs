@@ -25,6 +25,7 @@ namespace ClassIsland.QuickActions.Slides;
 public sealed class SlideMonitor : IDisposable
 {
     private readonly SlideBridge _bridge = new();
+    private readonly SeewoBridge _seewo = new();
     private readonly SlideLedger _ledger;
     private readonly System.Threading.Timer _timer;
 
@@ -124,11 +125,8 @@ public sealed class SlideMonitor : IDisposable
 
             if (suite.Kind == SuiteKind.Seewo)
             {
-                // 希沃白板没有公开的页码接口（ClassSlideSync 走的是它自家的 MCP 桥）。
-                // 但至少要认出来并说清楚是哪个进程，别让老师以为插件没工作。
-                Publish(null, null,
-                    $"希沃白板（{suite.ProcessName}.exe）：没有公开的页码接口，暂不支持续播");
-                LogDiagnostic(suite, "Seewo 不支持");
+                // 希沃白板 5：走 EasiNote 自带的进程内 MCP HTTP 服务（作者 kkt446 给的通道）
+                PollSeewo(suite);
                 return;
             }
 
@@ -166,6 +164,43 @@ public sealed class SlideMonitor : IDisposable
             Interlocked.Exchange(ref _busy, 0);
             ScheduleNext();
         }
+    }
+
+    /// <summary>
+    /// 希沃白板：读 EasiNote 的 MCP 服务，把状态折成与 PPT/WPS 相同的快照 + 台账。
+    /// 台账键用「希沃:课件名」（没有文件路径；云课件本来也没有本地路径）。
+    /// </summary>
+    private void PollSeewo(SuiteOnScreen suite)
+    {
+        var st = _seewo.GetState();
+        if (!st.Found)
+        {
+            Publish(null, null, "希沃白板：未找到 MCP 服务（先打开希沃白板里的课件）");
+            LogDiagnostic(suite, "Seewo MCP 未连接：" + st.Diag);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(st.Title))
+        {
+            Publish(null, null, "希沃白板：没有打开课件");
+            LogDiagnostic(suite, "Seewo 无课件（" + st.WorkingMode + "）");
+            return;
+        }
+
+        var key = SeewoBridge.KeyFor(st.Title);
+        var page = Math.Max(0, st.Current);
+        var total = Math.Max(0, st.SlideCount);
+        var snapshot = new SlideSnapshot(key, st.Title, page, total, st.Showing, SeewoBridge.SuiteName, "MCP");
+
+        if (snapshot.Showing && snapshot.CurrentPage > 0)
+        {
+            RememberIfChanged(snapshot);
+        }
+
+        var record = _ledger.Find(key, st.Title);
+        Publish(snapshot, record, BuildStatus(snapshot, record));
+        LogDiagnostic(suite,
+            $"seewo page={page}/{total} showing={st.Showing} mode={st.WorkingMode} via=MCP");
     }
 
     /// <summary>按当前状态排下一轮（单次定时器，不重叠）。</summary>
@@ -252,6 +287,11 @@ public sealed class SlideMonitor : IDisposable
     {
         if (snapshot.Showing)
         {
+            if (snapshot.CurrentPage <= 0)
+            {
+                return "正在放映（页码未知）";
+            }
+
             var total = snapshot.TotalPages > 0 ? $" / {snapshot.TotalPages}" : string.Empty;
             return $"第 {snapshot.CurrentPage}{total} 页 · 正在放映";
         }
@@ -296,6 +336,19 @@ public sealed class SlideMonitor : IDisposable
             page = 1;
         }
 
+        if (string.Equals(snapshot.Suite, SeewoBridge.SuiteName, StringComparison.Ordinal)
+            || SeewoBridge.IsSeewoKey(snapshot.FilePath))
+        {
+            var seewoError = _seewo.GotoSlide(page);
+            if (seewoError.Length == 0)
+            {
+                RememberPageNow(snapshot.FilePath, snapshot.FileName, page, snapshot.TotalPages, snapshot.Suite);
+                return $"已从第 {page} 页开始放映";
+            }
+
+            return "续播失败：" + seewoError;
+        }
+
         var ok = _bridge.TryResume(snapshot.FilePath, snapshot.FileName, page, out var error);
         if (ok)
         {
@@ -315,6 +368,19 @@ public sealed class SlideMonitor : IDisposable
         }
 
         var page = Math.Max(1, record.LastPage);
+        if (string.Equals(record.Suite, SeewoBridge.SuiteName, StringComparison.Ordinal)
+            || SeewoBridge.IsSeewoKey(record.Path))
+        {
+            var seewoError = _seewo.GotoSlide(page);
+            if (seewoError.Length == 0)
+            {
+                RememberPageNow(record.Path, record.Name, page, record.TotalPages, record.Suite);
+                return $"已从第 {page} 页开始放映";
+            }
+
+            return "续播失败：" + seewoError;
+        }
+
         var ok = _bridge.TryResume(record.Path, record.Name, page, out var error);
         if (ok)
         {
@@ -351,6 +417,7 @@ public sealed class SlideMonitor : IDisposable
         {
             _stopped = true;
             _timer.Dispose();
+            _seewo.Dispose();
         }
         catch
         {
