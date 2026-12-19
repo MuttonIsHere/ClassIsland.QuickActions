@@ -12,11 +12,13 @@
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <AssemblyName>ClassIsland.QuickActions</AssemblyName>
     <RootNamespace>ClassIsland.QuickActions</RootNamespace>
-    <Version>2.2.0.0</Version>
-    <AssemblyVersion>2.2.0.0</AssemblyVersion>
-    <FileVersion>2.2.0.0</FileVersion>
+    <Version>2.2.1.0</Version>
+    <AssemblyVersion>2.2.1.0</AssemblyVersion>
+    <FileVersion>2.2.1.0</FileVersion>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <!-- v2.2.1：QQ 音乐原生的进度条/播放模式走 WPF UIAutomation（宿主是 WindowsDesktop 自包含，自带 UIAutomationClient） -->
+    <UseWPF>true</UseWPF>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <CreateCipx Condition="'$(CreateCipx)' == ''">false</CreateCipx>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>

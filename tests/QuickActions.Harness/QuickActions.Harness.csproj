@@ -12,6 +12,8 @@
     <AssemblyName>QuickActions.Harness</AssemblyName>
     <RootNamespace>QuickActions.Harness</RootNamespace>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <!-- v2.2.1：QQ 音乐原生的进度条/播放模式走 WPF UIAutomation（宿主是 WindowsDesktop 自包含，自带 UIAutomationClient） -->
+    <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 

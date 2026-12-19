@@ -19,6 +19,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Microsoft.Win32;
 using System.Threading.Tasks;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -29,6 +30,15 @@ using Windows.Media.Control;
 using Windows.Storage.Streams;
 
 namespace ClassIsland.QuickActions.Services;
+
+/// <summary>播放模式：顺序播放 / 列表循环 / 单曲循环 / 随机播放。</summary>
+public enum MediaPlayMode
+{
+    Sequential,
+    RepeatAll,
+    RepeatOne,
+    Shuffle,
+}
 
 public sealed class MediaSessionService : IDisposable
 {
@@ -45,6 +55,10 @@ public sealed class MediaSessionService : IDisposable
     private TimeSpan _position;
     private TimeSpan _duration;
     private MediaPlaybackAutoRepeatMode _repeatMode = MediaPlaybackAutoRepeatMode.None;
+    private bool _shuffleActive;
+    private bool _shuffleSupported;
+    private string _sourceAppId = string.Empty;
+    private string _qqModeName = string.Empty;   // QQ 音乐原生模式名（SMTC 对随机/顺序谎报，必须走原生读）
 
     /// <summary>状态有任何变化（换歌 / 播放暂停 / 换会话）时触发，可能来自任意线程。</summary>
     public event Action? StateChanged;
@@ -78,6 +92,66 @@ public sealed class MediaSessionService : IDisposable
     public bool IsRepeatOn => _repeatMode != MediaPlaybackAutoRepeatMode.None;
 
     public bool IsRepeatTrack => _repeatMode == MediaPlaybackAutoRepeatMode.Track;
+
+    /// <summary>当前播放模式（随机优先于循环模式）。QQ 音乐优先用原生界面读到的模式。</summary>
+    public MediaPlayMode PlayMode
+    {
+        get
+        {
+            if (IsQqMusicSession && TryMapQqMode(_qqModeName) is { } qqMode)
+            {
+                return qqMode;
+            }
+
+            return _shuffleActive
+                ? MediaPlayMode.Shuffle
+                : _repeatMode switch
+                {
+                    MediaPlaybackAutoRepeatMode.Track => MediaPlayMode.RepeatOne,
+                    MediaPlaybackAutoRepeatMode.List => MediaPlayMode.RepeatAll,
+                    _ => MediaPlayMode.Sequential,
+                };
+        }
+    }
+
+    private static MediaPlayMode? TryMapQqMode(string modeName) => modeName switch
+    {
+        QqMusicBridge.ModeRepeatAll => MediaPlayMode.RepeatAll,
+        QqMusicBridge.ModeRepeatOne => MediaPlayMode.RepeatOne,
+        QqMusicBridge.ModeShuffle => MediaPlayMode.Shuffle,
+        QqMusicBridge.ModeSequential => MediaPlayMode.Sequential,
+        _ => null,
+    };
+
+    /// <summary>当前模式的短中文标签（2 字，给侧边栏按钮用）。</summary>
+    public string PlayModeLabel => PlayMode switch
+    {
+        MediaPlayMode.RepeatAll => "列表",
+        MediaPlayMode.RepeatOne => "单曲",
+        MediaPlayMode.Shuffle => "随机",
+        _ => "顺序",
+    };
+
+    /// <summary>当前模式的完整中文名（状态栏/提示用）。</summary>
+    public string PlayModeFullName => PlayMode switch
+    {
+        MediaPlayMode.RepeatAll => "列表循环",
+        MediaPlayMode.RepeatOne => "单曲循环",
+        MediaPlayMode.Shuffle => "随机播放",
+        _ => "顺序播放",
+    };
+
+    public bool IsShuffleActive => _shuffleActive;
+
+    /// <summary>播放器是否声明支持随机切换（SMTC Controls.IsShuffleEnabled）。</summary>
+    public bool CanShuffle => _shuffleSupported || IsQqMusicSession;
+
+    /// <summary>当前会话来源应用 ID（例如 QQMusic.exe），用于诊断与特殊适配。</summary>
+    public string SourceAppId => _sourceAppId;
+
+    /// <summary>正在播放的是否为 QQ 音乐（SMTC 对它的循环/随机与进度跳转支持不完整）。</summary>
+    public bool IsQqMusicSession => _sourceAppId.Contains("QQMusic", StringComparison.OrdinalIgnoreCase)
+                                    || _sourceAppId.Contains("QQ音乐", StringComparison.Ordinal);
 
     /// <summary>界面文案：读不到会话时一律「暂未检测到媒体」，不报错、不吓人。</summary>
     public string StatusText => !IsAvailable || !HasSession
@@ -187,6 +261,21 @@ public sealed class MediaSessionService : IDisposable
 
         _session = session;
         HasSession = session is not null;
+        _qqModeName = string.Empty;
+        try
+        {
+            _sourceAppId = session?.SourceAppUserModelId ?? string.Empty;
+        }
+        catch
+        {
+            _sourceAppId = string.Empty;
+        }
+
+        if (session is not null && IsQqMusicSession)
+        {
+            // QQ 音乐的原生模式（含随机）只能从界面读：后台读一次，读回来再刷新 UI。
+            _ = RefreshQqModeAsync(session);
+        }
 
         if (session is null)
         {
@@ -197,6 +286,9 @@ public sealed class MediaSessionService : IDisposable
             _position = TimeSpan.Zero;
             _duration = TimeSpan.Zero;
             _repeatMode = MediaPlaybackAutoRepeatMode.None;
+            _shuffleActive = false;
+            _shuffleSupported = false;
+            _sourceAppId = string.Empty;
             RaiseStateChanged();
             return;
         }
@@ -274,7 +366,8 @@ public sealed class MediaSessionService : IDisposable
         }
     }
 
-    private void RefreshPlaybackInfo()
+    /// <summary>主动重读一次播放状态 / 循环 / 随机（自检与界面刷新用）。</summary>
+    public void RefreshPlaybackInfo()
     {
         try
         {
@@ -286,6 +379,9 @@ public sealed class MediaSessionService : IDisposable
             {
                 _repeatMode = repeat;
             }
+
+            _shuffleActive = info?.IsShuffleActive ?? false;
+            _shuffleSupported = info?.Controls?.IsShuffleEnabled == true;
         }
         catch (Exception ex)
         {
@@ -453,7 +549,10 @@ public sealed class MediaSessionService : IDisposable
         }
     }
 
-    /// <summary>拖拽进度条后跳转（TryChangePlaybackPositionAsync，参数是 100ns tick）。</summary>
+    /// <summary>
+    /// 拖拽进度条后跳转。普通播放器走 SMTC（100ns tick）；
+    /// QQ 音乐的 SMTC 跳转是假成功（返回 true 但进度不动），走原生滑块点击。
+    /// </summary>
     public Task<bool> SeekAsync(TimeSpan position)
     {
         var session = _session;
@@ -462,61 +561,274 @@ public sealed class MediaSessionService : IDisposable
             return Task.FromResult(false);
         }
 
-        var ticks = Math.Max(0, position.Ticks);
-        return Task.Run(async () =>
+        if (position < TimeSpan.Zero)
         {
-            try
+            position = TimeSpan.Zero;
+        }
+
+        var duration = _duration;
+        if (duration > TimeSpan.Zero && position > duration)
+        {
+            position = duration;
+        }
+
+        if (IsQqMusicSession)
+        {
+            var target = position;
+            return Task.Run(async () =>
             {
-                var ok = await session.TryChangePlaybackPositionAsync(ticks);
-                if (ok)
+                try
                 {
-                    _position = position;
-                    RaiseStateChanged();
+                    var qq = await Task.Run(() =>
+                    {
+                        if (!QqMusicBridge.TryFindWindow(out var hwnd))
+                        {
+                            return (Ok: false, Actual: 0.0, Total: 0.0, Error: "未找到 QQ 音乐主窗口");
+                        }
+
+                        var ok = QqMusicBridge.TrySeek(hwnd, target.TotalSeconds,
+                            out var actual, out var total, out var error);
+                        return (Ok: ok, Actual: actual, Total: total, Error: error);
+                    });
+
+                    if (qq.Ok)
+                    {
+                        _position = target;
+                        if (_duration <= TimeSpan.Zero && qq.Total > 0)
+                        {
+                            // QQ 本地文件不给 SMTC 时长：补上原生总时长，界面才有分母
+                            _duration = TimeSpan.FromSeconds(qq.Total);
+                        }
+
+                        PluginLog.Info($"媒体控制：QQ 音乐原生跳转成功（目标 {target.TotalSeconds:F1}s，读回 {qq.Actual:F1}s / 总长 {qq.Total:F1}s）");
+                        RaiseStateChanged();
+                        return true;
+                    }
+
+                    PluginLog.Warn("媒体控制：QQ 音乐原生跳转未确认，回退 SMTC：" + qq.Error);
+                }
+                catch (Exception ex)
+                {
+                    PluginLog.Warn("媒体控制：QQ 音乐原生跳转异常，回退 SMTC：" + ex.Message);
                 }
 
-                return ok;
-            }
-            catch (Exception ex)
-            {
-                PluginLog.Warn("媒体控制：跳转进度失败：" + ex.Message);
-                return false;
-            }
-        });
+                return await SeekViaSmtcAsync(session, target);
+            });
+        }
+
+        return Task.Run(() => SeekViaSmtcAsync(session, position));
     }
 
-    /// <summary>切换循环模式：列表循环 ↔ 单曲循环。</summary>
-    public void CycleRepeat()
+    private async Task<bool> SeekViaSmtcAsync(GlobalSystemMediaTransportControlsSession session, TimeSpan position)
+    {
+        try
+        {
+            var ok = await session.TryChangePlaybackPositionAsync(Math.Max(0, position.Ticks));
+            if (ok)
+            {
+                _position = position;
+                RaiseStateChanged();
+            }
+            else
+            {
+                PluginLog.Warn("媒体控制：播放器拒绝进度跳转（返回 false）");
+            }
+
+            return ok;
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn("媒体控制：跳转进度失败：" + ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 轮换播放模式：顺序播放 → 列表循环 → 单曲循环 → 随机播放 → 顺序播放。
+    /// 走系统 SMTC；播放器声明不支持随机时自动跳过随机那一档。
+    /// </summary>
+    public async Task<string> CyclePlayModeAsync()
     {
         var session = _session;
         if (session is null)
         {
-            return;
+            return "暂未检测到媒体会话";
         }
 
-        var next = _repeatMode == MediaPlaybackAutoRepeatMode.List
-            ? MediaPlaybackAutoRepeatMode.Track
-            : MediaPlaybackAutoRepeatMode.List;
+        if (IsQqMusicSession)
+        {
+            return await CycleQqPlayModeAsync();
+        }
 
-        _ = Task.Run(async () =>
+        // 以最新系统状态为准（用户可能刚在播放器里改过模式）。
+        RefreshPlaybackInfo();
+
+        var target = NextPlayMode(PlayMode, _shuffleSupported);
+        var ok = await ApplyPlayModeAsync(session, target);
+
+        if (!ok && target == MediaPlayMode.Shuffle)
+        {
+            // 播放器不接随机开关：退回顺序播放，别卡死在这一档。
+            target = MediaPlayMode.Sequential;
+            ok = await ApplyPlayModeAsync(session, target);
+        }
+
+        var label = PlayModeToName(target);
+        if (ok)
+        {
+            PluginLog.Info($"媒体控制：播放模式 → {label}");
+            return $"播放模式：{label}";
+        }
+
+        RefreshPlaybackInfo();
+        RaiseStateChanged();
+        return "该播放器不支持切换播放模式";
+    }
+
+    private async Task<string> CycleQqPlayModeAsync()
+    {
+        var result = await Task.Run(() =>
+        {
+            var ok = QqMusicBridge.TryCycleMode(out var mode, out var error);
+            return (Ok: ok, Mode: mode, Error: error);
+        });
+
+        if (!result.Ok)
+        {
+            PluginLog.Warn("媒体控制：QQ 音乐切换播放模式失败：" + result.Error);
+            return "播放模式切换失败：" + result.Error;
+        }
+
+        _qqModeName = result.Mode;
+        RaiseStateChanged();
+
+        // 后台再读一次确认（UIA 慢，不阻塞按钮反馈）
+        if (_session is { } session)
+        {
+            _ = RefreshQqModeAsync(session);
+        }
+
+        var label = PlayModeFullName;
+        PluginLog.Info($"媒体控制：播放模式 → {label}");
+        return $"播放模式：{label}";
+    }
+
+    private async Task RefreshQqModeAsync(GlobalSystemMediaTransportControlsSession forSession)
+    {
+        try
+        {
+            await Task.Delay(350);
+            var result = await Task.Run(() =>
+            {
+                var ok = QqMusicBridge.TryReadMode(out var mode, out var error);
+                return (Ok: ok, Mode: mode, Error: error);
+            });
+
+            if (!ReferenceEquals(_session, forSession))
+            {
+                return;
+            }
+
+            if (!result.Ok)
+            {
+                PluginLog.Warn("媒体控制：QQ 音乐读取播放模式失败：" + result.Error);
+                return;
+            }
+
+            if (!string.Equals(_qqModeName, result.Mode, StringComparison.Ordinal))
+            {
+                _qqModeName = result.Mode;
+                RaiseStateChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn("媒体控制：QQ 音乐读取播放模式异常：" + ex.Message);
+        }
+    }
+
+    private static MediaPlayMode NextPlayMode(MediaPlayMode current, bool shuffleSupported)
+    {
+        return current switch
+        {
+            MediaPlayMode.Sequential => MediaPlayMode.RepeatAll,
+            MediaPlayMode.RepeatAll => MediaPlayMode.RepeatOne,
+            MediaPlayMode.RepeatOne => shuffleSupported ? MediaPlayMode.Shuffle : MediaPlayMode.Sequential,
+            _ => MediaPlayMode.Sequential,
+        };
+    }
+
+    private static string PlayModeToName(MediaPlayMode mode) => mode switch
+    {
+        MediaPlayMode.RepeatAll => "列表循环",
+        MediaPlayMode.RepeatOne => "单曲循环",
+        MediaPlayMode.Shuffle => "随机播放",
+        _ => "顺序播放",
+    };
+
+    private async Task<bool> ApplyPlayModeAsync(GlobalSystemMediaTransportControlsSession session, MediaPlayMode target)
+    {
+        var wantShuffle = target == MediaPlayMode.Shuffle;
+        var wantRepeat = target switch
+        {
+            MediaPlayMode.RepeatAll => MediaPlaybackAutoRepeatMode.List,
+            MediaPlayMode.RepeatOne => MediaPlaybackAutoRepeatMode.Track,
+            MediaPlayMode.Shuffle => MediaPlaybackAutoRepeatMode.List,
+            _ => MediaPlaybackAutoRepeatMode.None,
+        };
+
+        var ok = true;
+
+        if (wantShuffle != _shuffleActive)
         {
             try
             {
-                var ok = await session.TryChangeAutoRepeatModeAsync(next);
-                if (ok)
+                var accepted = await session.TryChangeShuffleActiveAsync(wantShuffle);
+                if (accepted)
                 {
-                    _repeatMode = next;
-                    RaiseStateChanged();
+                    _shuffleActive = wantShuffle;
                 }
                 else
                 {
-                    PluginLog.Warn("媒体控制：播放器拒绝了循环模式切换");
+                    ok = false;
+                    PluginLog.Warn($"媒体控制：播放器拒绝切换随机播放（目标={wantShuffle}）");
                 }
             }
             catch (Exception ex)
             {
+                ok = false;
+                PluginLog.Warn("媒体控制：切换随机播放失败：" + ex.Message);
+            }
+        }
+
+        if (wantRepeat != _repeatMode)
+        {
+            try
+            {
+                var accepted = await session.TryChangeAutoRepeatModeAsync(wantRepeat);
+                if (accepted)
+                {
+                    _repeatMode = wantRepeat;
+                }
+                else
+                {
+                    ok = false;
+                    PluginLog.Warn($"媒体控制：播放器拒绝切换循环模式（目标={wantRepeat}）");
+                }
+            }
+            catch (Exception ex)
+            {
+                ok = false;
                 PluginLog.Warn("媒体控制：切换循环模式失败：" + ex.Message);
             }
-        });
+        }
+
+        if (ok)
+        {
+            RaiseStateChanged();
+        }
+
+        return ok;
     }
 
     // ── 音量（虚拟按键，绝不动 API）──────────────────────────────────────────
@@ -530,38 +842,295 @@ public sealed class MediaSessionService : IDisposable
     /// <summary>无播放时一键启动音乐软件。kind = "netease" / "qqmusic"。</summary>
     public static string LaunchMusicApp(string kind)
     {
+        var isQq = !string.Equals(kind, "netease", StringComparison.OrdinalIgnoreCase);
+        var display = isQq ? "QQ 音乐" : "网易云音乐";
         try
         {
-            var paths = kind == "netease"
-                ? new[]
-                {
-                    @"C:\Program Files (x86)\Netease\CloudMusic\cloudmusic.exe",
-                    @"C:\Program Files\Netease\CloudMusic\cloudmusic.exe",
-                    @"C:\Program Files (x86)\Netease\CloudMusic\CloudMusic.exe",
-                }
-                : new[]
-                {
-                    @"C:\Program Files (x86)\Tencent\QQMusic\QQMusic.exe",
-                    @"C:\Program Files\Tencent\QQMusic\QQMusic.exe",
-                };
-
-            foreach (var path in paths)
+            var path = ResolveMusicAppPath(isQq);
+            if (path is not null)
             {
-                if (File.Exists(path))
+                var dir = Path.GetDirectoryName(path);
+                Process.Start(new ProcessStartInfo(path)
                 {
-                    Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-                    return kind == "netease" ? "正在启动网易云音乐…" : "正在启动 QQ 音乐…";
-                }
+                    UseShellExecute = true,
+                    WorkingDirectory = string.IsNullOrEmpty(dir) ? null : dir,
+                });
+                PluginLog.Info($"媒体控制：已启动 {display}（{path}）");
+                return isQq ? "正在启动 QQ 音乐…" : "正在启动网易云音乐…";
             }
 
-            // 没有固定路径就试 URI scheme（装到别处的也能拉起来）。
-            var uri = kind == "netease" ? "orpheus://" : "qqmusic://";
-            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
-            return kind == "netease" ? "正在唤起网易云音乐…" : "正在唤起 QQ 音乐…";
+            // 没找到 exe：最后才试 URI scheme（只有装了协议处理才会成功；本机 QQ 音乐没注册 qqmusic://）。
+            var scheme = isQq ? "qqmusic" : "orpheus";
+            if (IsSchemeRegistered(scheme))
+            {
+                Process.Start(new ProcessStartInfo(isQq ? "qqmusic://" : "orpheus://") { UseShellExecute = true });
+                PluginLog.Info($"媒体控制：已用协议唤起 {display}（{scheme}://）");
+                return isQq ? "正在唤起 QQ 音乐…" : "正在唤起网易云音乐…";
+            }
+
+            PluginLog.Warn($"媒体控制：未找到 {display} 安装位置（已查 App Paths / 卸载表 / 各盘常见目录 / 开始菜单快捷方式）");
+            return $"未找到 {display}，请确认已安装";
         }
         catch (Exception ex)
         {
+            PluginLog.Warn($"媒体控制：启动{display}失败：{ex.Message}");
             return "启动失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// 找音乐软件的真实 exe：App Paths → 卸载表（QQ 音乐只登记这里，如 D://QQMusic）→
+    /// 各固定盘常见目录 → 开始菜单快捷方式。返回 .lnk 时也能直接 ShellExecute。
+    /// </summary>
+    private static string? ResolveMusicAppPath(bool qqMusic)
+    {
+        var exe = qqMusic ? "QQMusic.exe" : "cloudmusic.exe";
+        var names = qqMusic
+            ? new[] { "QQ音乐", "QQMusic" }
+            : new[] { "网易云音乐", "CloudMusic", "Netease" };
+
+        // 1) App Paths（网易云会写这里；QQ 音乐通常不写）
+        foreach (var fromMachine in new[] { true, false })
+        {
+            foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+            {
+                try
+                {
+                    using var baseKey = RegistryKey.OpenBaseKey(
+                        fromMachine ? RegistryHive.LocalMachine : RegistryHive.CurrentUser, view);
+                    using var key = baseKey.OpenSubKey(
+                        @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + exe);
+                    var resolved = NormalizeExePath(key?.GetValue(null) as string, exe);
+                    if (resolved is not null)
+                    {
+                        return resolved;
+                    }
+                }
+                catch
+                {
+                    // 忽略单个注册表分支
+                }
+            }
+        }
+
+        // 2) 卸载表：InstallLocation / DisplayIcon（QQ 音乐 22.x 只在这里登记 D://QQMusic）
+        foreach (var fromMachine in new[] { true, false })
+        {
+            foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+            {
+                try
+                {
+                    using var baseKey = RegistryKey.OpenBaseKey(
+                        fromMachine ? RegistryHive.LocalMachine : RegistryHive.CurrentUser, view);
+                    using var uninstall = baseKey.OpenSubKey(
+                        @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
+                    if (uninstall is null)
+                    {
+                        continue;
+                    }
+
+                    foreach (var subName in uninstall.GetSubKeyNames())
+                    {
+                        using var sub = uninstall.OpenSubKey(subName);
+                        if (sub is null)
+                        {
+                            continue;
+                        }
+
+                        var displayName = sub.GetValue("DisplayName") as string ?? string.Empty;
+                        if (!ContainsAny(displayName, names))
+                        {
+                            continue;
+                        }
+
+                        var fromIcon = NormalizeExePath(sub.GetValue("DisplayIcon") as string, exe);
+                        if (fromIcon is not null)
+                        {
+                            return fromIcon;
+                        }
+
+                        var location = (sub.GetValue("InstallLocation") as string ?? string.Empty).Trim().Trim('"');
+                        if (location.Length > 0)
+                        {
+                            var candidate = NormalizeExePath(Path.Combine(location, exe), exe);
+                            if (candidate is not null)
+                            {
+                                return candidate;
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // 忽略
+                }
+            }
+        }
+
+        // 3) 各固定盘常见安装目录（不猜 C 盘：D://QQMusic、D://CloudMusic 这类同样能命中）
+        string[] relativePaths = qqMusic
+            ? new[]
+            {
+                @"QQMusic\QQMusic.exe",
+                @"Tencent\QQMusic\QQMusic.exe",
+                @"Program Files\Tencent\QQMusic\QQMusic.exe",
+                @"Program Files (x86)\Tencent\QQMusic\QQMusic.exe",
+                @"Program Files\QQMusic\QQMusic.exe",
+                @"Program Files (x86)\QQMusic\QQMusic.exe",
+                @"Program Files\Tencent\QQMusic\Bin\QQMusic.exe",
+            }
+            : new[]
+            {
+                @"CloudMusic\cloudmusic.exe",
+                @"Netease\CloudMusic\cloudmusic.exe",
+                @"NetEase\CloudMusic\cloudmusic.exe",
+                @"Program Files\Netease\CloudMusic\cloudmusic.exe",
+                @"Program Files (x86)\Netease\CloudMusic\cloudmusic.exe",
+                @"Program Files\NetEase\CloudMusic\cloudmusic.exe",
+                @"Program Files (x86)\NetEase\CloudMusic\cloudmusic.exe",
+            };
+
+        try
+        {
+            foreach (var drive in DriveInfo.GetDrives())
+            {
+                if (!drive.IsReady)
+                {
+                    continue;
+                }
+
+                foreach (var rel in relativePaths)
+                {
+                    try
+                    {
+                        var candidate = Path.Combine(drive.RootDirectory.FullName, rel);
+                        if (File.Exists(candidate))
+                        {
+                            return candidate;
+                        }
+                    }
+                    catch
+                    {
+                        // 忽略无权限目录
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // 忽略
+        }
+
+        // 4) 开始菜单快捷方式（返回 .lnk 也能直接 ShellExecute）
+        try
+        {
+            var menuRoots = new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),
+            };
+            foreach (var root in menuRoots)
+            {
+                if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
+                {
+                    continue;
+                }
+
+                foreach (var lnk in Directory.EnumerateFiles(root, "*.lnk", SearchOption.AllDirectories))
+                {
+                    var name = Path.GetFileNameWithoutExtension(lnk);
+                    if (!ContainsAny(name, names))
+                    {
+                        continue;
+                    }
+
+                    // 跳过卸载快捷方式，别把卸载器当播放器启动
+                    if (name.Contains("卸载", StringComparison.Ordinal)
+                        || name.Contains("Uninstall", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    return lnk;
+                }
+            }
+        }
+        catch
+        {
+            // 忽略
+        }
+
+        return null;
+    }
+
+    private static bool ContainsAny(string text, string[] tokens)
+    {
+        foreach (var token in tokens)
+        {
+            if (text.Contains(token, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>把注册表里的值整理成存在的 exe（DisplayIcon 可能带 ",0" 后缀，也可能是目录）。</summary>
+    private static string? NormalizeExePath(string? raw, string? preferExeName = null)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var value = raw.Trim();
+        var comma = value.LastIndexOf(',');
+        if (comma > 0 && int.TryParse(value[(comma + 1)..].Trim(), out _))
+        {
+            value = value[..comma];
+        }
+
+        value = value.Trim().Trim('"');
+        if (value.Length == 0)
+        {
+            return null;
+        }
+
+        if (Directory.Exists(value))
+        {
+            if (preferExeName is null)
+            {
+                return null;
+            }
+
+            var inDir = Path.Combine(value, preferExeName);
+            return File.Exists(inDir) ? inDir : null;
+        }
+
+        if (File.Exists(value))
+        {
+            var ext = Path.GetExtension(value);
+            if (ext.Equals(".exe", StringComparison.OrdinalIgnoreCase)
+                || ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase))
+            {
+                return value;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsSchemeRegistered(string scheme)
+    {
+        try
+        {
+            using var key = Registry.ClassesRoot.OpenSubKey(scheme);
+            return key is not null;
+        }
+        catch
+        {
+            return false;
         }
     }
 

@@ -107,8 +107,19 @@ public partial class SidebarWindow : Window
     private bool _themeApplied;
 
     private bool _progressDragging;
+    private bool _progressReleasing;   // 正在主动 Capture(null)，此时 PointerCaptureLost 不算意外丢失
     private double _titleOffset;
     private double _artistOffset;
+
+    // v2.2.1 进度条拖拽：提交后先按「目标 + 已过时间」投影显示，等播放器/SMTC 真追上再交还，
+    // 避免 QQ 音乐（SMTC 时间轴滞后好几秒）拖完立刻弹回旧位置。
+    private bool _seekPending;
+    private TimeSpan _seekTarget;
+    private DateTime _seekAt = DateTime.MinValue;
+    private bool _seekTargetPlaying;
+
+    private static readonly Geometry ChevronDownGeometry = StreamGeometry.Parse("M2,4 L6,8 L10,4");
+    private static readonly Geometry ChevronRightGeometry = StreamGeometry.Parse("M4,2 L8,6 L4,10");
 
     private bool _mediaCollapsed;
     private bool _teachingCollapsed;
@@ -1110,16 +1121,16 @@ public partial class SidebarWindow : Window
     private void ApplyGroupVisibility()
     {
         GroupMediaBody.IsVisible = !_mediaCollapsed;
-        GroupMediaChevron.Text = _mediaCollapsed ? "▸" : "▾";
+        GroupMediaChevron.Data = _mediaCollapsed ? ChevronRightGeometry : ChevronDownGeometry;
 
         GroupTeachingBody.IsVisible = !_teachingCollapsed;
-        GroupTeachingChevron.Text = _teachingCollapsed ? "▸" : "▾";
+        GroupTeachingChevron.Data = _teachingCollapsed ? ChevronRightGeometry : ChevronDownGeometry;
 
         GroupInkBody.IsVisible = !_inkCollapsed;
-        GroupInkChevron.Text = _inkCollapsed ? "▸" : "▾";
+        GroupInkChevron.Data = _inkCollapsed ? ChevronRightGeometry : ChevronDownGeometry;
 
         GroupSystemBody.IsVisible = !_systemCollapsed;
-        GroupSystemChevron.Text = _systemCollapsed ? "▸" : "▾";
+        GroupSystemChevron.Data = _systemCollapsed ? ChevronRightGeometry : ChevronDownGeometry;
 
         // 没有任何内容的空分区整块隐藏，避免占地方。
         GroupMediaCard.IsVisible = MediaActions.Count > 0 || MediaCard.IsVisible;
@@ -1136,7 +1147,8 @@ public partial class SidebarWindow : Window
     /// 玻璃关：退回不透明纯色，老机器/核显/远程桌面更轻。
     /// </summary>
     /// <summary>
-    /// 界面字体族：内置 HarmonyOS Sans SC（随程序集嵌入）优先，其余是系统字体或用户自填。
+    /// 界面字体族：默认 Melos 同款 —— Inter（拉丁/数字）+ Noto Sans SC（中文），均随程序集嵌入；
+    /// 两个子目录各是一个 avares URI，Avalonia 按字形回退把拉丁交给 Inter、中文交给 Noto。
     /// 自定义字体名不存在时 Avalonia 会静默回退，不会崩。
     /// </summary>
     private static string ResolveFontFamily(QuickActionsSettings settings) => settings.FontChoice switch
@@ -1146,7 +1158,9 @@ public partial class SidebarWindow : Window
         "custom" => string.IsNullOrWhiteSpace(settings.CustomFontFamily)
             ? "Microsoft YaHei UI"
             : settings.CustomFontFamily,
-        _ => "avares://ClassIsland.QuickActions/Assets/Fonts#HarmonyOS Sans SC, Microsoft YaHei UI",
+        _ => "avares://ClassIsland.QuickActions/Assets/Fonts/Inter#Inter, " +
+             "avares://ClassIsland.QuickActions/Assets/Fonts/Noto#Noto Sans SC, " +
+             "Microsoft YaHei UI, Segoe UI",
     };
 
     // ══ v2.1.0：上课自动提示 + 倒计时收回 ═══════════════════════════════════
@@ -2296,6 +2310,23 @@ public partial class SidebarWindow : Window
         MediaPrevButton.Opacity = 1.0;
         MediaNextButton.Opacity = 1.0;
         MediaPlayButton.Opacity = 1.0;
+        MediaModeButton.IsVisible = true;
+        MediaModeText.Text = "顺序";
+    }
+
+    /// <summary>自检/截图用：把播放模式按钮设成指定短标签（顺序/列表/单曲/随机）。</summary>
+    public void PreviewPlayMode(string shortLabel)
+    {
+        MediaModeButton.IsVisible = true;
+        MediaModeText.Text = shortLabel;
+        var sequential = shortLabel == "顺序";
+        MediaModeButton.Background = sequential
+            ? new SolidColorBrush(Color.Parse("#14FFFFFF"))
+            : new SolidColorBrush(Alpha(_lastAccent, 0x3D));
+        MediaModeText.Foreground = sequential
+            ? new SolidColorBrush(Color.Parse("#CFE3F5"))
+            : new SolidColorBrush(Color.Parse("#F4FAFF"));
+        ToolTip.SetTip(MediaModeButton, $"播放模式：{shortLabel}（点击切换）");
     }
 
     /// <summary>自检/截图用：模拟「正在播放」时的收起态歌名条，不依赖真实媒体会话。</summary>
@@ -2461,12 +2492,16 @@ public partial class SidebarWindow : Window
         MediaPlayIcon.IsVisible = !playing;
         MediaPauseIcon.IsVisible = playing;
 
-        // 进度（拖拽中不用后台值覆盖用户的手）
+        // 播放模式按钮（QQ 音乐走原生 UIA 读取，其它走 SMTC）
+        ApplyPlayModeVisual();
+
+        // 进度（拖拽中不用后台值覆盖用户的手；刚 seek 完显示投影值防止回弹）
         if (!_progressDragging)
         {
-            UpdateProgressVisual(_media.ProgressRatio);
-            MediaPositionText.Text = FormatTime(_media.Position);
-            MediaDurationText.Text = FormatTime(_media.Duration);
+            var timeline = GetDisplayTimeline();
+            UpdateProgressVisual(timeline.Ratio);
+            MediaPositionText.Text = FormatTime(timeline.Position);
+            MediaDurationText.Text = FormatTime(timeline.Duration);
         }
 
         // 无会话：显示「启动音乐软件」
@@ -2494,9 +2529,74 @@ public partial class SidebarWindow : Window
             return;
         }
 
-        UpdateProgressVisual(_media.ProgressRatio);
-        MediaPositionText.Text = FormatTime(_media.Position);
-        MediaDurationText.Text = FormatTime(_media.Duration);
+        var timeline = GetDisplayTimeline();
+        UpdateProgressVisual(timeline.Ratio);
+        MediaPositionText.Text = FormatTime(timeline.Position);
+        MediaDurationText.Text = FormatTime(timeline.Duration);
+    }
+
+    /// <summary>
+    /// 当前该给用户看到的进度（内含「跳转后投影」）：SMTC 时间轴没追上目标前，
+    /// 用「目标位置 + 期间走过的时间」顶上，追上（或超过 8 秒）后交还真实时间轴。
+    /// </summary>
+    private (TimeSpan Position, TimeSpan Duration, double Ratio) GetDisplayTimeline()
+    {
+        var duration = _media?.Duration ?? TimeSpan.Zero;
+        var position = _media?.Position ?? TimeSpan.Zero;
+
+        if (_seekPending)
+        {
+            var elapsed = DateTime.UtcNow - _seekAt;
+            var projected = _seekTarget;
+            if (_seekTargetPlaying && _media?.IsPlaying == true && elapsed > TimeSpan.Zero)
+            {
+                projected += elapsed;
+            }
+
+            if (duration > TimeSpan.Zero && projected > duration)
+            {
+                projected = duration;
+            }
+
+            // 播放器追上（±1.5 秒内）或等太久（8 秒）就交还真实值
+            if (elapsed.TotalSeconds > 8.0
+                || Math.Abs((position - projected).TotalSeconds) <= 1.5)
+            {
+                _seekPending = false;
+            }
+            else
+            {
+                position = projected;
+            }
+        }
+
+        var ratio = duration.TotalSeconds > 0
+            ? Math.Clamp(position.TotalSeconds / duration.TotalSeconds, 0, 1)
+            : 0;
+        return (position, duration, ratio);
+    }
+
+    /// <summary>刷新播放模式按钮（文案 + 高亮色 + 提示）。</summary>
+    private void ApplyPlayModeVisual()
+    {
+        if (_media is null || !_media.HasSession)
+        {
+            MediaModeButton.IsVisible = false;
+            return;
+        }
+
+        MediaModeButton.IsVisible = true;
+        var mode = _media.PlayMode;
+        MediaModeText.Text = _media.PlayModeLabel;
+
+        var sequential = mode == MediaPlayMode.Sequential;
+        MediaModeButton.Background = sequential
+            ? new SolidColorBrush(Color.Parse("#14FFFFFF"))
+            : new SolidColorBrush(Alpha(_lastAccent, 0x3D));
+        MediaModeText.Foreground = sequential
+            ? new SolidColorBrush(Color.Parse("#CFE3F5"))
+            : new SolidColorBrush(Color.Parse("#F4FAFF"));
+        ToolTip.SetTip(MediaModeButton, $"播放模式：{_media.PlayModeFullName}（点击切换）");
     }
 
     private void UpdateProgressVisual(double ratio)
@@ -2510,10 +2610,12 @@ public partial class SidebarWindow : Window
         var fill = Math.Clamp(ratio, 0, 1) * width;
         MediaProgressFill.Width = fill;
 
-        if (fill > 1)
+        if (fill > 0.5)
         {
             MediaProgressThumb.IsVisible = true;
-            Canvas.SetLeft(MediaProgressThumb, Math.Clamp(fill - 5, 0, Math.Max(0, width - 10)));
+            var thumbW = MediaProgressThumb.Width;
+            Canvas.SetLeft(MediaProgressThumb, Math.Clamp(fill - thumbW / 2, 0, Math.Max(0, width - thumbW)));
+            Canvas.SetTop(MediaProgressThumb, (MediaProgressCanvas.Bounds.Height - MediaProgressThumb.Height) / 2);
         }
         else
         {
@@ -2628,6 +2730,7 @@ public partial class SidebarWindow : Window
         MediaProgressFill.Background = Gradient(safe, second, horizontal: true);
 
         AmbientGlow.Background = BuildAmbientBrush(safe);
+        ApplyPlayModeVisual();
     }
 
     /// <summary>自检/截图用：强制主题色（不依赖真实封面）。</summary>
@@ -2752,6 +2855,38 @@ public partial class SidebarWindow : Window
         _media?.Next();
     }
 
+    // ── 播放模式 ─────────────────────────────────────────────────────────
+
+    private async void OnMediaModePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsPrimaryPress(e) || _media is null)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        if (!_media.HasSession)
+        {
+            StatusText.Text = "暂未检测到媒体会话";
+            return;
+        }
+
+        StatusText.Text = "正在切换播放模式…";
+        try
+        {
+            var message = await _media.CyclePlayModeAsync();
+            StatusText.Text = message;
+        }
+        catch (Exception ex)
+        {
+            // async void 里的异常绝不能漏出去
+            PluginLog.Warn("媒体：切换播放模式异常：" + ex.Message);
+            StatusText.Text = "播放模式切换失败";
+        }
+
+        ApplyPlayModeVisual();
+    }
+
     // ── 进度条拖拽 ─────────────────────────────────────────────────────────
 
     private void OnProgressPressed(object? sender, PointerPressedEventArgs e)
@@ -2763,6 +2898,8 @@ public partial class SidebarWindow : Window
 
         e.Handled = true;
         _progressDragging = true;
+        _seekPending = false;
+        SetProgressDraggingVisual(true);
         e.Pointer.Capture(MediaProgressCanvas);
         PreviewProgress(e.GetPosition(MediaProgressCanvas).X);
     }
@@ -2774,6 +2911,7 @@ public partial class SidebarWindow : Window
             return;
         }
 
+        // 手指/鼠标拖出进度条也按夹紧后的比例继续预览
         PreviewProgress(e.GetPosition(MediaProgressCanvas).X);
         e.Handled = true;
     }
@@ -2785,7 +2923,17 @@ public partial class SidebarWindow : Window
             return;
         }
 
-        e.Pointer.Capture(null);
+        // 主动释放捕获会同步触发 PointerCaptureLost：先打标记，别让那个回调把预览冲回旧进度
+        _progressReleasing = true;
+        try
+        {
+            e.Pointer.Capture(null);
+        }
+        finally
+        {
+            _progressReleasing = false;
+        }
+
         e.Handled = true;
 
         var width = Math.Max(1, MediaProgressCanvas.Bounds.Width);
@@ -2795,6 +2943,7 @@ public partial class SidebarWindow : Window
         if (_media is null || _media.Duration <= TimeSpan.Zero)
         {
             _progressDragging = false;
+            SetProgressDraggingVisual(false);
             StatusText.Text = "暂无进度可跳转";
             return;
         }
@@ -2802,9 +2951,25 @@ public partial class SidebarWindow : Window
         var target = TimeSpan.FromTicks((long)(_media.Duration.Ticks * ratio));
         MediaPositionText.Text = FormatTime(target);
 
-        // 关键修复「回弹」：_progressDragging 一直保持到 Seek 完成 + 播放器 Position 追上，
-        // 否则 500ms 的 timeline 定时器会拿旧位置把进度条弹回去。
+        _seekTarget = target;
+        _seekAt = DateTime.UtcNow;
+        _seekTargetPlaying = _media.IsPlaying;
         _ = CommitSeekAsync(target, ratio);
+    }
+
+    /// <summary>指针捕获丢失（弹窗抢走、窗口失活等）：放弃本次拖拽，恢复真实进度。</summary>
+    private void OnProgressCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (!_progressDragging || _progressReleasing)
+        {
+            return;
+        }
+
+        _progressDragging = false;
+        SetProgressDraggingVisual(false);
+        var timeline = GetDisplayTimeline();
+        UpdateProgressVisual(timeline.Ratio);
+        MediaPositionText.Text = FormatTime(timeline.Position);
     }
 
     private async System.Threading.Tasks.Task CommitSeekAsync(TimeSpan target, double ratio)
@@ -2816,9 +2981,6 @@ public partial class SidebarWindow : Window
             {
                 ok = await _media.SeekAsync(target);
             }
-
-            // 给播放器一点时间把 Position 追上来，避免下一帧读到旧值再次回弹。
-            await System.Threading.Tasks.Task.Delay(260);
         }
         catch (Exception ex)
         {
@@ -2827,10 +2989,40 @@ public partial class SidebarWindow : Window
         finally
         {
             _progressDragging = false;
-            UpdateProgressVisual(ratio);
-            MediaPositionText.Text = FormatTime(target);
-            StatusText.Text = ok ? $"已跳到 {FormatTime(target)}" : "该播放器不支持拖拽跳转";
+            SetProgressDraggingVisual(false);
+
+            if (ok)
+            {
+                // 关键（不回弹）：SMTC 时间轴要过一阵才追上（QQ 音乐好几秒），
+                // 期间用 GetDisplayTimeline 的投影值顶着，别让进度条弹回原位。
+                _seekPending = true;
+                _seekTarget = target;
+                _seekAt = DateTime.UtcNow;
+                _seekTargetPlaying = _media?.IsPlaying == true;
+                StatusText.Text = $"已跳到 {FormatTime(target)}";
+            }
+            else
+            {
+                _seekPending = false;
+                StatusText.Text = "该播放器不支持拖拽跳转";
+            }
+
+            var timeline = GetDisplayTimeline();
+            UpdateProgressVisual(timeline.Ratio);
+            MediaPositionText.Text = FormatTime(timeline.Position);
+            MediaDurationText.Text = FormatTime(timeline.Duration);
         }
+    }
+
+    /// <summary>拖拽中的视觉反馈：轨道描边加亮 + 滑块放大 2px。</summary>
+    private void SetProgressDraggingVisual(bool dragging)
+    {
+        ProgressTrack.BorderBrush = dragging
+            ? new SolidColorBrush(Alpha(_lastAccent, 0xD0))
+            : Brushes.Transparent;
+        var size = dragging ? 16 : 14;
+        MediaProgressThumb.Width = size;
+        MediaProgressThumb.Height = size;
     }
 
     private void PreviewProgress(double x)

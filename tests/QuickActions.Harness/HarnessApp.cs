@@ -472,6 +472,131 @@ internal sealed class HarnessApp : Application
     /// 模块三自检：SMTC 是否可用、能否读到当前曲目、三个控制方法是否被播放器接受。
     /// 会把音乐暂停约 1 秒再恢复（仅在有会话时），日志里会写明。
     /// </summary>
+    // ══ 媒体真实会话实测：拖拽进度 + 播放模式轮换 + 启动器 ═════════════════════
+    private static async System.Threading.Tasks.Task RunMediaLiveTest(HarnessOptions options)
+    {
+        HarnessLog.Write("== 媒体实测（真实会话）==");
+        var media = new ClassIsland.QuickActions.Services.MediaSessionService();
+        await media.InitializeAsync();
+        // QQ 音乐模式走原生 UIA 读取（后台 350ms 后读、约 1s），多等一会再打印
+        await System.Threading.Tasks.Task.Delay(2200);
+        media.RefreshTimeline();
+
+        HarnessLog.Write($"ML-1 会话={media.HasSession} 来源={media.SourceAppId} 曲目=「{media.Title}」/「{media.Artist}」 " +
+                         $"播放中={media.IsPlaying} 时长={media.Duration.TotalSeconds:F1}s 位置={media.Position.TotalSeconds:F1}s");
+        HarnessLog.Write($"ML-1b 模式={media.PlayModeFullName} repeat={media.RepeatMode} shuffle={media.IsShuffleActive} canShuffle={media.CanShuffle}");
+
+        if (!media.HasSession)
+        {
+            HarnessLog.Write("ML-RESULT NO_SESSION");
+            media.Dispose();
+            ShutdownApp();
+            return;
+        }
+
+        var startPos = media.Position;
+        var startPlaying = media.IsPlaying;
+        var startMode = media.PlayMode;
+        var pass = true;
+
+        if (options.MediaSeekRatio >= 0 && media.Duration > TimeSpan.Zero)
+        {
+            if (!media.IsPlaying)
+            {
+                media.TogglePlayPause();
+                await System.Threading.Tasks.Task.Delay(700);
+            }
+
+            media.RefreshTimeline();
+            var before = media.Position;
+            var target = TimeSpan.FromTicks((long)(media.Duration.Ticks * Math.Clamp(options.MediaSeekRatio, 0, 0.98)));
+            var seekWatch = System.Diagnostics.Stopwatch.StartNew();
+            var ok = await media.SeekAsync(target);
+
+            var seen = before.TotalSeconds;
+            string? matchedAt = null;
+            while (seekWatch.ElapsedMilliseconds < 4000)
+            {
+                await System.Threading.Tasks.Task.Delay(150);
+                media.RefreshTimeline();
+                seen = media.Position.TotalSeconds;
+                if (Math.Abs(seen - target.TotalSeconds) <= Math.Max(2.5, media.Duration.TotalSeconds * 0.04))
+                {
+                    matchedAt = $"{seekWatch.ElapsedMilliseconds}ms";
+                    break;
+                }
+            }
+
+            // QQ 音乐的 SMTC 时间轴会滞后好几秒（甚至本地文件一直是 0），
+            // 它的 SeekAsync 已经用原生时钟确认过，所以只认 API 返回值。
+            var seekOk = ok && (matchedAt is not null || media.IsQqMusicSession);
+            pass &= seekOk;
+            HarnessLog.Write($"ML-2 拖拽跳转：{before.TotalSeconds:F1}s → 目标 {target.TotalSeconds:F1}s " +
+                             $"API返回={ok} 读回={seen:F1}s 命中={matchedAt ?? "未命中"} → {(seekOk ? "PASS" : "FAIL")}");
+        }
+
+        for (var i = 0; i < options.MediaCycleModes; i++)
+        {
+            var before = media.PlayModeFullName;
+            var msg = await media.CyclePlayModeAsync();
+            await System.Threading.Tasks.Task.Delay(800);
+            media.RefreshPlaybackInfo();
+            HarnessLog.Write($"ML-3.{i + 1} 切换模式：{before} → 「{msg}」→ 读回 {media.PlayModeFullName} " +
+                             $"(repeat={media.RepeatMode} shuffle={media.IsShuffleActive})");
+        }
+
+        // 收尾：回到测试前的模式 / 进度 / 播放态
+        for (var i = 0; i < 5 && media.PlayMode != startMode; i++)
+        {
+            await media.CyclePlayModeAsync();
+            await System.Threading.Tasks.Task.Delay(600);
+            media.RefreshPlaybackInfo();
+        }
+
+        if (options.MediaSeekRatio >= 0 && media.Duration > TimeSpan.Zero)
+        {
+            await media.SeekAsync(startPos);
+            await System.Threading.Tasks.Task.Delay(500);
+        }
+
+        if (!startPlaying && media.IsPlaying)
+        {
+            media.TogglePlayPause();
+            await System.Threading.Tasks.Task.Delay(500);
+        }
+
+        HarnessLog.Write($"ML-4 收尾：模式={media.PlayModeFullName}（测试前 {startMode}） 播放中={media.IsPlaying} → {(pass ? "PASS" : "FAIL")}");
+        media.Dispose();
+        ShutdownApp();
+    }
+
+    private static async System.Threading.Tasks.Task RunMediaLaunchTest(string kind)
+    {
+        var isQq = !string.Equals(kind, "netease", System.StringComparison.OrdinalIgnoreCase);
+        var procName = isQq ? "QQMusic" : "cloudmusic";
+        HarnessLog.Write($"== 媒体启动器实测 kind={kind} ==");
+        var before = System.Diagnostics.Process.GetProcessesByName(procName).Length;
+        var msg = ClassIsland.QuickActions.Services.MediaSessionService.LaunchMusicApp(kind);
+        HarnessLog.Write($"LAUNCH-1 返回：「{msg}」 启动前进程数={before}");
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var started = false;
+        while (watch.ElapsedMilliseconds < 15000)
+        {
+            await System.Threading.Tasks.Task.Delay(300);
+            var procs = System.Diagnostics.Process.GetProcessesByName(procName);
+            if (procs.Length > before || (procs.Length > 0 && procs[0].MainWindowHandle != IntPtr.Zero))
+            {
+                started = true;
+                break;
+            }
+        }
+
+        HarnessLog.Write($"LAUNCH-2 {watch.ElapsedMilliseconds}ms 后：进程存在={System.Diagnostics.Process.GetProcessesByName(procName).Length} " +
+                         $"→ {(started ? "PASS" : "FAIL")}");
+        ShutdownApp();
+    }
+
     private static async System.Threading.Tasks.Task RunMediaSelfTest()
     {
         HarnessLog.Write("== 媒体控制自检 ==");
@@ -484,7 +609,10 @@ internal sealed class HarnessApp : Application
         await System.Threading.Tasks.Task.Delay(1200);
 
         HarnessLog.Write($"1) 接口可用={media.IsAvailable} 有会话={media.HasSession} 状态={media.StatusText}");
+        media.RefreshTimeline();
         HarnessLog.Write($"2) 曲目=「{media.Title}」 歌手=「{media.Artist}」 播放中={media.IsPlaying}");
+        HarnessLog.Write($"2b) 来源={media.SourceAppId} 模式={media.PlayModeFullName} repeat={media.RepeatMode} " +
+                         $"shuffle={media.IsShuffleActive} canShuffle={media.CanShuffle} 时长={media.Duration.TotalSeconds:F1}s");
 
         if (!media.HasSession)
         {
@@ -1037,6 +1165,20 @@ internal sealed class HarnessApp : Application
             return;
         }
 
+        if (options.MediaLive)
+        {
+            _ = RunMediaLiveTest(options);
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
+        if (options.MediaLaunch is { Length: > 0 } launchKind)
+        {
+            _ = RunMediaLaunchTest(launchKind);
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
         if (options.SelfTestMedia)
         {
             _ = RunMediaSelfTest();
@@ -1131,6 +1273,17 @@ internal sealed class HarnessApp : Application
 
         var sidebar = new SidebarWindow(settings, () => HarnessLog.Write("persist requested by window"), system, null, null, demoSlides);
 
+        try
+        {
+            var tf = new Avalonia.Media.Typeface(sidebar.FontFamily, Avalonia.Media.FontStyle.Normal, Avalonia.Media.FontWeight.Normal);
+            var okFont = Avalonia.Media.FontManager.Current.TryGetGlyphTypeface(tf, out var glyph);
+            HarnessLog.Write($"FONT probe ok={okFont} actual={glyph?.FamilyName ?? "(null)"} requested={sidebar.FontFamily}");
+        }
+        catch (Exception ex)
+        {
+            HarnessLog.Write("FONT probe failed: " + ex.Message);
+        }
+
         if (options.ShowMediaCard)
         {
             // 截图用：展开放面板并把媒体卡片填成一首真实感的曲目
@@ -1161,6 +1314,7 @@ internal sealed class HarnessApp : Application
                 }
 
                 sidebar.PreviewProgress(0.42, "1:53", "4:29");
+                sidebar.PreviewPlayMode("单曲");
                 sidebar.PreviewLyrics("故事的小黄花", "I'm happy in the morning, but I'm really sad at night",
                     "童年的荡秋千", speaker: "",
                     translation: "AI 译文：清晨我很快乐，可夜深人静时依旧很悲伤", ktvRatio: 1.0);

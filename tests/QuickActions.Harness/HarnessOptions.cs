@@ -18,6 +18,12 @@ internal sealed class HarnessOptions
     public bool SelfTestWhiteboard { get; private set; }
     public string? WhiteboardShotPath { get; private set; }
     public bool SelfTestMedia { get; private set; }
+    public bool MediaLive { get; private set; }
+    public int MediaCycleModes { get; private set; }
+    public double MediaSeekRatio { get; private set; } = -1;
+    public string? MediaLaunch { get; private set; }
+    public string? MediaShuffle { get; private set; }
+    public string? MediaSourceExpect { get; private set; }
     public bool ShowMediaCard { get; private set; }
     public bool ShowMarquee { get; private set; }
     public bool ShowSpotlight { get; private set; }
@@ -117,6 +123,21 @@ internal sealed class HarnessOptions
                     break;
                 case "--selftest-media":
                     options.SelfTestMedia = true;
+                    break;
+                case "--media-live":
+                    options.MediaLive = true;
+                    break;
+                case "--media-cycle-modes":
+                    if (i + 1 < args.Length && int.TryParse(args[++i], out var cycles)) options.MediaCycleModes = cycles;
+                    break;
+                case "--media-seek-ratio":
+                    if (i + 1 < args.Length && double.TryParse(args[++i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seekRatio)) options.MediaSeekRatio = seekRatio;
+                    break;
+                case "--media-launch":
+                    if (i + 1 < args.Length) options.MediaLaunch = args[++i];
+                    break;
+                case "--media-shuffle":
+                    if (i + 1 < args.Length) options.MediaShuffle = args[++i];
                     break;
                 case "--selftest-whiteboard":
                     options.SelfTestWhiteboard = true;
