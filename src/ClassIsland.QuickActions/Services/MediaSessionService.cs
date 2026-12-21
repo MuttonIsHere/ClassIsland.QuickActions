@@ -59,6 +59,7 @@ public sealed class MediaSessionService : IDisposable
     private bool _shuffleSupported;
     private string _sourceAppId = string.Empty;
     private string _qqModeName = string.Empty;   // QQ 音乐原生模式名（SMTC 对随机/顺序谎报，必须走原生读）
+    private TimeSpan _qqNativeTotal;             // QQ 原生进度条读到的总时长（SMTC 对本地文件可能给 0）
 
     /// <summary>状态有任何变化（换歌 / 播放暂停 / 换会话）时触发，可能来自任意线程。</summary>
     public event Action? StateChanged;
@@ -262,6 +263,7 @@ public sealed class MediaSessionService : IDisposable
         _session = session;
         HasSession = session is not null;
         _qqModeName = string.Empty;
+        _qqNativeTotal = TimeSpan.Zero;
         try
         {
             _sourceAppId = session?.SourceAppUserModelId ?? string.Empty;
@@ -353,9 +355,17 @@ public sealed class MediaSessionService : IDisposable
 
         try
         {
+            var originalTitle = Title;
             var props = await session.TryGetMediaPropertiesAsync();
-            Title = props?.Title ?? string.Empty;
+            var newTitle = props?.Title ?? string.Empty;
+            Title = newTitle;
             Artist = props?.Artist ?? string.Empty;
+            if (!string.Equals(originalTitle, newTitle, StringComparison.Ordinal))
+            {
+                // 换歌：上一首的原生时长作废
+                _qqNativeTotal = TimeSpan.Zero;
+            }
+
             await LoadThumbnailAsync(props?.Thumbnail);
             RaiseStateChanged();
         }
@@ -541,7 +551,27 @@ public sealed class MediaSessionService : IDisposable
             var timeline = session.GetTimelineProperties();
             _position = timeline.Position;
             var total = timeline.EndTime - timeline.StartTime;
-            _duration = total > TimeSpan.Zero ? total : timeline.EndTime;
+            if (total <= TimeSpan.Zero)
+            {
+                total = timeline.EndTime;
+            }
+
+            if (IsQqMusicSession)
+            {
+                // QQ 本地文件 SMTC 时长可能为 0：别把原生读到的总时长冲掉
+                if (total > TimeSpan.Zero)
+                {
+                    _duration = total;
+                }
+                else if (_qqNativeTotal > TimeSpan.Zero)
+                {
+                    _duration = _qqNativeTotal;
+                }
+            }
+            else
+            {
+                _duration = total;
+            }
         }
         catch
         {
@@ -552,8 +582,10 @@ public sealed class MediaSessionService : IDisposable
     /// <summary>
     /// 拖拽进度条后跳转。普通播放器走 SMTC（100ns tick）；
     /// QQ 音乐的 SMTC 跳转是假成功（返回 true 但进度不动），走原生滑块点击。
+    /// <paramref name="ratio"/> 是用户拖到的比例（0~1）：QQ 直接用比例点原生进度条，
+    /// 不依赖 SMTC 给出的总时长（本地文件可能为 0 或滞后），保证落点跟手。
     /// </summary>
-    public Task<bool> SeekAsync(TimeSpan position)
+    public Task<bool> SeekAsync(TimeSpan position, double? ratio = null)
     {
         var session = _session;
         if (session is null)
@@ -575,44 +607,46 @@ public sealed class MediaSessionService : IDisposable
         if (IsQqMusicSession)
         {
             var target = position;
-            return Task.Run(async () =>
+            var targetRatio = ratio ?? (duration > TimeSpan.Zero
+                ? Math.Clamp(target.TotalSeconds / duration.TotalSeconds, 0, 1)
+                : 0);
+            targetRatio = Math.Clamp(targetRatio, 0, 1);
+
+            return Task.Run(() =>
             {
                 try
                 {
-                    var qq = await Task.Run(() =>
+                    if (!QqMusicBridge.TryFindWindow(out var hwnd))
                     {
-                        if (!QqMusicBridge.TryFindWindow(out var hwnd))
-                        {
-                            return (Ok: false, Actual: 0.0, Total: 0.0, Error: "未找到 QQ 音乐主窗口");
-                        }
-
-                        var ok = QqMusicBridge.TrySeek(hwnd, target.TotalSeconds,
-                            out var actual, out var total, out var error);
-                        return (Ok: ok, Actual: actual, Total: total, Error: error);
-                    });
-
-                    if (qq.Ok)
-                    {
-                        _position = target;
-                        if (_duration <= TimeSpan.Zero && qq.Total > 0)
-                        {
-                            // QQ 本地文件不给 SMTC 时长：补上原生总时长，界面才有分母
-                            _duration = TimeSpan.FromSeconds(qq.Total);
-                        }
-
-                        PluginLog.Info($"媒体控制：QQ 音乐原生跳转成功（目标 {target.TotalSeconds:F1}s，读回 {qq.Actual:F1}s / 总长 {qq.Total:F1}s）");
-                        RaiseStateChanged();
-                        return true;
+                        PluginLog.Warn("媒体控制：QQ 音乐原生跳转失败：未找到主窗口");
+                        return false;
                     }
 
-                    PluginLog.Warn("媒体控制：QQ 音乐原生跳转未确认，回退 SMTC：" + qq.Error);
+                    var ok = QqMusicBridge.TrySeekByRatio(hwnd, targetRatio,
+                        out var actual, out var total, out var error);
+                    if (!ok)
+                    {
+                        // 绝不回退 SMTC：QQ 音乐的 SMTC 跳转返回 true 但进度不动，会把失败伪装成成功
+                        PluginLog.Warn($"媒体控制：QQ 音乐原生跳转失败（比例 {targetRatio:F3}）：{error}");
+                        return false;
+                    }
+
+                    if (total > 0)
+                    {
+                        _qqNativeTotal = TimeSpan.FromSeconds(total);
+                        _duration = _qqNativeTotal;
+                    }
+
+                    _position = TimeSpan.FromSeconds(Math.Max(0, actual));
+                    PluginLog.Info($"媒体控制：QQ 音乐原生跳转成功（比例 {targetRatio:F3}，目标 {targetRatio * total:F1}s，读回 {actual:F1}s / 总长 {total:F1}s）");
+                    RaiseStateChanged();
+                    return true;
                 }
                 catch (Exception ex)
                 {
-                    PluginLog.Warn("媒体控制：QQ 音乐原生跳转异常，回退 SMTC：" + ex.Message);
+                    PluginLog.Warn("媒体控制：QQ 音乐原生跳转异常：" + ex.Message);
+                    return false;
                 }
-
-                return await SeekViaSmtcAsync(session, target);
             });
         }
 

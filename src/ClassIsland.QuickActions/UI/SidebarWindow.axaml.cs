@@ -2602,25 +2602,23 @@ public partial class SidebarWindow : Window
     private void UpdateProgressVisual(double ratio)
     {
         var width = MediaProgressCanvas.Bounds.Width;
+        var height = MediaProgressCanvas.Bounds.Height;
         if (width <= 1)
         {
             return;
         }
 
         var fill = Math.Clamp(ratio, 0, 1) * width;
+        var fillHeight = MediaProgressFill.Height;
+        Canvas.SetTop(MediaProgressFill, Math.Max(0, (height - fillHeight) / 2));
         MediaProgressFill.Width = fill;
 
-        if (fill > 0.5)
-        {
-            MediaProgressThumb.IsVisible = true;
-            var thumbW = MediaProgressThumb.Width;
-            Canvas.SetLeft(MediaProgressThumb, Math.Clamp(fill - thumbW / 2, 0, Math.Max(0, width - thumbW)));
-            Canvas.SetTop(MediaProgressThumb, (MediaProgressCanvas.Bounds.Height - MediaProgressThumb.Height) / 2);
-        }
-        else
-        {
-            MediaProgressThumb.IsVisible = false;
-        }
+        // 滑块始终显示：10px 直径 > 8px 轨道高，填充的圆头（半径 4）完全被盖住，不会在滑块前露色
+        var thumbW = MediaProgressThumb.Width;
+        var thumbH = MediaProgressThumb.Height;
+        MediaProgressThumb.IsVisible = true;
+        Canvas.SetLeft(MediaProgressThumb, Math.Clamp(fill - thumbW / 2, 0, Math.Max(0, width - thumbW)));
+        Canvas.SetTop(MediaProgressThumb, Math.Max(0, (height - thumbH) / 2));
     }
 
     private static string FormatTime(TimeSpan t)
@@ -2940,20 +2938,31 @@ public partial class SidebarWindow : Window
         var ratio = Math.Clamp(e.GetPosition(MediaProgressCanvas).X / width, 0, 1);
         UpdateProgressVisual(ratio);
 
-        if (_media is null || _media.Duration <= TimeSpan.Zero)
+        var media = _media;
+        var duration = media?.Duration ?? TimeSpan.Zero;
+        // QQ 音乐的 SMTC 时长有时为 0（本地文件），但原生进度条仍可用比例跳转，别直接判死
+        if (media is null || (duration <= TimeSpan.Zero && !media.IsQqMusicSession))
         {
             _progressDragging = false;
             SetProgressDraggingVisual(false);
+            var timeline = GetDisplayTimeline();
+            UpdateProgressVisual(timeline.Ratio);
+            MediaPositionText.Text = FormatTime(timeline.Position);
             StatusText.Text = "暂无进度可跳转";
             return;
         }
 
-        var target = TimeSpan.FromTicks((long)(_media.Duration.Ticks * ratio));
-        MediaPositionText.Text = FormatTime(target);
+        var target = duration > TimeSpan.Zero
+            ? TimeSpan.FromTicks((long)(duration.Ticks * ratio))
+            : TimeSpan.Zero;
+        if (duration > TimeSpan.Zero)
+        {
+            MediaPositionText.Text = FormatTime(target);
+        }
 
         _seekTarget = target;
         _seekAt = DateTime.UtcNow;
-        _seekTargetPlaying = _media.IsPlaying;
+        _seekTargetPlaying = media.IsPlaying;
         _ = CommitSeekAsync(target, ratio);
     }
 
@@ -2979,7 +2988,7 @@ public partial class SidebarWindow : Window
         {
             if (_media is not null)
             {
-                ok = await _media.SeekAsync(target);
+                ok = await _media.SeekAsync(target, ratio);
             }
         }
         catch (Exception ex)
@@ -2996,15 +3005,16 @@ public partial class SidebarWindow : Window
                 // 关键（不回弹）：SMTC 时间轴要过一阵才追上（QQ 音乐好几秒），
                 // 期间用 GetDisplayTimeline 的投影值顶着，别让进度条弹回原位。
                 _seekPending = true;
-                _seekTarget = target;
+                var effective = target > TimeSpan.Zero ? target : (_media?.Position ?? TimeSpan.Zero);
+                _seekTarget = effective;
                 _seekAt = DateTime.UtcNow;
                 _seekTargetPlaying = _media?.IsPlaying == true;
-                StatusText.Text = $"已跳到 {FormatTime(target)}";
+                StatusText.Text = $"已跳到 {FormatTime(effective)}";
             }
             else
             {
                 _seekPending = false;
-                StatusText.Text = "该播放器不支持拖拽跳转";
+                StatusText.Text = "进度跳转失败，请再试一次";
             }
 
             var timeline = GetDisplayTimeline();
@@ -3014,13 +3024,13 @@ public partial class SidebarWindow : Window
         }
     }
 
-    /// <summary>拖拽中的视觉反馈：轨道描边加亮 + 滑块放大 2px。</summary>
+    /// <summary>拖拽中的视觉反馈：轨道描边加亮 + 滑块放大 2px（10 → 12）。</summary>
     private void SetProgressDraggingVisual(bool dragging)
     {
         ProgressTrack.BorderBrush = dragging
             ? new SolidColorBrush(Alpha(_lastAccent, 0xD0))
             : Brushes.Transparent;
-        var size = dragging ? 16 : 14;
+        var size = dragging ? 12 : 10;
         MediaProgressThumb.Width = size;
         MediaProgressThumb.Height = size;
     }

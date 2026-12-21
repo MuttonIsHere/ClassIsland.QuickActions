@@ -338,24 +338,26 @@
                           </Border>
                         </Grid>
 
-                        <!-- 进度条（触摸可拖拽；加高到 18px 更好摸；轨道、已播段、滑块统一圆角） -->
+                        <!-- 进度条：视觉细到 8px（外层 18px 透明命中区仍好摸），4px 圆角；滑块 10px 盖住填充端头 -->
                         <StackPanel Spacing="3">
-                          <!-- 轨道外框：按下拖拽时由代码加亮边框，给出「已抓住」的反馈 -->
-                          <Border x:Name="ProgressTrack" Height="18" CornerRadius="9" Background="#1FFFFFFF"
-                                  BorderBrush="Transparent" BorderThickness="1"
-                                  ClipToBounds="True" Cursor="Hand">
+                          <!-- 轨道：按下拖拽时由代码加亮边框，给出「已抓住」的反馈 -->
+                          <Grid Height="18" Background="Transparent" Cursor="Hand">
+                            <Border x:Name="ProgressTrack" Height="8" CornerRadius="4" Background="#24FFFFFF"
+                                    BorderBrush="Transparent" BorderThickness="1"
+                                    VerticalAlignment="Center" IsHitTestVisible="False" />
                             <Canvas x:Name="MediaProgressCanvas" Height="18" Background="Transparent"
                                     PointerPressed="OnProgressPressed"
                                     PointerMoved="OnProgressMoved"
                                     PointerReleased="OnProgressReleased"
                                     PointerCaptureLost="OnProgressCaptureLost">
-                              <Border x:Name="MediaProgressFill" Height="18" Width="0" CornerRadius="9"
-                                      Background="#3D9BEA" Canvas.Left="0" Canvas.Top="0" />
-                              <Ellipse x:Name="MediaProgressThumb" Width="14" Height="14" Fill="#F5FAFF"
-                                       Stroke="#CCFFFFFF" StrokeThickness="1"
-                                       Canvas.Left="0" Canvas.Top="2" IsVisible="False" />
+                              <Border x:Name="MediaProgressFill" Height="8" Width="0" CornerRadius="4"
+                                      Background="#3D9BEA" Canvas.Left="0" Canvas.Top="5"
+                                      IsHitTestVisible="False" />
+                              <Ellipse x:Name="MediaProgressThumb" Width="10" Height="10" Fill="#F5FAFF"
+                                       Stroke="#66FFFFFF" StrokeThickness="1"
+                                       Canvas.Left="0" Canvas.Top="4" IsHitTestVisible="False" />
                             </Canvas>
-                          </Border>
+                          </Grid>
                           <Grid ColumnDefinitions="Auto,*,Auto">
                             <TextBlock x:Name="MediaPositionText" Text="0:00" FontSize="9.5"
                                        FontWeight="Normal" Foreground="#7E96AE" Opacity="0.72" />
