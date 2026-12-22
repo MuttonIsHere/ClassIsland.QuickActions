@@ -105,6 +105,10 @@ internal static class QqMusicBridge
 
         var best = IntPtr.Zero;
         long bestArea = 0;
+        // 兜底：QQ 音乐最小化/收进托盘后主窗会缩成 158×26 并移出屏幕（Process.MainWindowHandle=0），
+        // 但 EnumWindows 仍能枚举到它（TXGuiFoundation + 隐藏 + iconic），记下它才能恢复操作
+        var fallback = IntPtr.Zero;
+        long fallbackScore = 0;
         EnumWindows((h, _) =>
         {
             try
@@ -125,16 +129,38 @@ internal static class QqMusicBridge
                 GetWindowRect(h, out var r);
                 var w = r.Right - r.Left;
                 var ht = r.Bottom - r.Top;
-                if (w < 500 || ht < 300)
+                var area = (long)Math.Max(0, w) * Math.Max(0, ht);
+                // 只看「真正显示在屏幕上、没最小化」的窗口（隐藏的播放队列窗恢复过也很大，不能当主窗）
+                if (IsWindowVisible(h) && !IsIconic(h) && w >= 500 && ht >= 300)
                 {
+                    if (area > bestArea)
+                    {
+                        bestArea = area;
+                        best = h;
+                    }
+
                     return true;
                 }
 
-                var area = (long)w * ht;
-                if (area > bestArea)
+                var title = new StringBuilder(256);
+                GetWindowTextW(h, title, title.Capacity);
+                var t = title.ToString().Trim();
+                var excluded = t.Length == 0
+                               || t.Contains("播放模式选择", StringComparison.Ordinal)
+                               || t.Contains("播放队列", StringComparison.Ordinal)
+                               || t.StartsWith("TXMenu", StringComparison.Ordinal)
+                               || t.StartsWith("QQMusic", StringComparison.Ordinal)
+                               || t.Contains("提示", StringComparison.Ordinal);
+                if (!excluded)
                 {
-                    bestArea = area;
-                    best = h;
+                    var score = ((IsIconic(h) ? 1L : 0L) << 40)
+                                + ((t.Contains(" - ", StringComparison.Ordinal) ? 1L : 0L) << 39)
+                                + area;
+                    if (score > fallbackScore)
+                    {
+                        fallbackScore = score;
+                        fallback = h;
+                    }
                 }
             }
             catch
@@ -145,14 +171,138 @@ internal static class QqMusicBridge
             return true;
         }, IntPtr.Zero);
 
-        window = best;
-        if (best != IntPtr.Zero)
+        var chosen = best != IntPtr.Zero ? best : fallback;
+        window = chosen;
+        if (chosen != IntPtr.Zero)
         {
-            _cachedWindow = best;
+            _cachedWindow = chosen;
             _windowAt = DateTime.UtcNow;
         }
 
-        return best != IntPtr.Zero;
+        return chosen != IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// 操作期间把 QQ 音乐窗口变成「可交互」：正常前台窗口原样用；
+    /// 最小化/收进托盘（classroom 上常见）则临时加分层样式设透明度 0 再 SW_SHOWNOACTIVATE 恢复
+    /// —— 屏幕上完全看不见、尽量不抢焦点，但 UIA 几何与窗口消息都正常。
+    /// Dispose 时按原状态再收回最小化/托盘并还原窗口样式。
+    /// </summary>
+    private sealed class InteractiveLease : IDisposable
+    {
+        private readonly IntPtr _window;
+        private readonly bool _restoreWindow;
+        private readonly bool _wasVisible;
+        private readonly bool _wasIconic;
+        private readonly IntPtr _originalExStyle;
+        private readonly bool _addedLayered;
+        private bool _disposed;
+
+        private InteractiveLease(IntPtr window, bool restoreWindow, bool wasVisible, bool wasIconic,
+            IntPtr originalExStyle, bool addedLayered)
+        {
+            _window = window;
+            _restoreWindow = restoreWindow;
+            _wasVisible = wasVisible;
+            _wasIconic = wasIconic;
+            _originalExStyle = originalExStyle;
+            _addedLayered = addedLayered;
+        }
+
+        public static InteractiveLease? Enter(IntPtr window, out string error)
+        {
+            error = string.Empty;
+            var wasVisible = IsWindowVisible(window);
+            var wasIconic = IsIconic(window);
+            if (wasVisible && !wasIconic)
+            {
+                return new InteractiveLease(window, false, wasVisible, wasIconic, IntPtr.Zero, false);
+            }
+
+            var exStyle = GetWindowLongPtrW(window, -20);
+            var layered = (exStyle.ToInt64() & 0x80000) != 0;
+            if (!layered)
+            {
+                SetWindowLongPtrW(window, -20, new IntPtr(exStyle.ToInt64() | 0x80000));
+                if ((GetWindowLongPtrW(window, -20).ToInt64() & 0x80000) == 0)
+                {
+                    error = "无法临时隐藏 QQ 音乐窗口（分层样式设置失败）";
+                    return null;
+                }
+            }
+
+            if (!SetLayeredWindowAttributes(window, 0, 0, 0x2))
+            {
+                if (!layered)
+                {
+                    SetWindowLongPtrW(window, -20, exStyle);
+                }
+
+                error = "无法临时隐藏 QQ 音乐窗口（透明度设置失败）";
+                return null;
+            }
+
+            // SW_SHOWNOACTIVATE：从最小化恢复但不抢焦点；QQ 恢复后要重排完整界面，
+            // 等窗口脱离最小化且客户区回到正常尺寸（最小化时只有 158×26）
+            ShowWindow(window, 4);
+            var sw = Stopwatch.StartNew();
+            var clientW = 0;
+            while (sw.ElapsedMilliseconds < 1500)
+            {
+                Thread.Sleep(40);
+                if (!IsIconic(window) && IsWindowVisible(window))
+                {
+                    GetClientRect(window, out var cr);
+                    clientW = cr.Right - cr.Left;
+                    if (clientW >= 300)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if (IsIconic(window) || clientW < 300)
+            {
+                ShowWindow(window, 9); // 兜底 SW_RESTORE（此时透明不可见）
+                Thread.Sleep(120);
+                GetClientRect(window, out var cr2);
+                clientW = cr2.Right - cr2.Left;
+            }
+
+            Thread.Sleep(450); // 等 QQ 把完整控件树排出来（实测约需数百毫秒）
+            PluginLog.Info($"QQ 音乐：窗口原在后台/最小化，已临时隐身恢复操作（hwnd=0x{window.ToInt64():X}，客户区 {clientW}px，耗时 {sw.ElapsedMilliseconds}ms）");
+            return new InteractiveLease(window, true, wasVisible, wasIconic, exStyle, !layered);
+        }
+
+        public void Dispose()
+        {
+            if (_disposed || !_restoreWindow)
+            {
+                return;
+            }
+
+            _disposed = true;
+            try
+            {
+                if (_wasVisible && _wasIconic)
+                {
+                    ShowWindow(_window, 6); // 还原成任务栏最小化
+                }
+                else
+                {
+                    ShowWindow(_window, 0); // 原先是托盘隐藏态：直接隐藏
+                }
+            }
+            finally
+            {
+                if (_addedLayered)
+                {
+                    SetWindowLongPtrW(_window, -20, _originalExStyle);
+                }
+            }
+
+            PluginLog.Info("QQ 音乐：窗口已还原到后台/最小化");
+        }
     }
 
     // ── 播放模式 ──────────────────────────────────────────────────────────
@@ -254,6 +404,13 @@ internal static class QqMusicBridge
             return false;
         }
 
+        var lease = InteractiveLease.Enter(window, out var leaseError);
+        if (lease is null)
+        {
+            error = leaseError;
+            return false;
+        }
+
         var prevDpi = IntPtr.Zero;
         try
         {
@@ -297,54 +454,86 @@ internal static class QqMusicBridge
 
             GetWindowThreadProcessId(window, out var pid);
 
-            // 1) 如果菜单（独立弹窗 HWND）已经在屏幕上就直接用；否则点模式按钮弹出来
+            // 1) 如果菜单（独立弹窗 HWND）已经在屏幕上就直接用；否则点模式按钮弹出来。
+            //    窗口刚从托盘/最小化恢复时第一次点击偶尔会被吞掉（未激活），没等到菜单就再点一次。
+            var modeBtnX = (int)Math.Round(rect.Left + rect.Width / 2);
+            var modeBtnY = (int)Math.Round(rect.Top + rect.Height / 2);
             var popup = FindModePopup(pid, window);
             if (popup == IntPtr.Zero)
             {
-                ClickScreen(window, (int)Math.Round(rect.Left + rect.Width / 2),
-                    (int)Math.Round(rect.Top + rect.Height / 2));
+                ClickScreen(window, modeBtnX, modeBtnY);
             }
 
             // 2) 等弹窗出现，并在**弹窗自己的 UIA 树**里找菜单项（之前在主窗口树里找，永远找不到）
             AutomationElement? item = null;
-            var sw = Stopwatch.StartNew();
-            while (sw.ElapsedMilliseconds < 1500)
+            var itemPopup = IntPtr.Zero;
+            for (var clickTry = 0; clickTry < 2; clickTry++)
             {
-                Thread.Sleep(70);
-                popup = FindModePopup(pid, window);
-                if (popup == IntPtr.Zero)
+                item = null;
+                itemPopup = IntPtr.Zero;
+                var sw = Stopwatch.StartNew();
+                var wait = clickTry == 0 ? 1500 : 1200;
+                while (sw.ElapsedMilliseconds < wait)
                 {
-                    continue;
-                }
+                    Thread.Sleep(70);
+                    popup = FindModePopup(pid, window);
+                    if (popup == IntPtr.Zero)
+                    {
+                        continue;
+                    }
 
-                try
-                {
-                    var popupRoot = AutomationElement.FromHandle(popup);
-                    item = popupRoot.FindFirst(TreeScope.Descendants, new AndCondition(
-                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text),
-                        new PropertyCondition(AutomationElement.NameProperty, target)));
-                    item ??= popupRoot.FindFirst(TreeScope.Descendants,
-                        new PropertyCondition(AutomationElement.NameProperty, target));
-                }
-                catch
-                {
-                    item = null;
+                    try
+                    {
+                        var popupRoot = AutomationElement.FromHandle(popup);
+                        item = popupRoot.FindFirst(TreeScope.Descendants, new AndCondition(
+                            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text),
+                            new PropertyCondition(AutomationElement.NameProperty, target)));
+                        item ??= popupRoot.FindFirst(TreeScope.Descendants,
+                            new PropertyCondition(AutomationElement.NameProperty, target));
+                    }
+                    catch
+                    {
+                        item = null;
+                    }
+
+                    if (item is not null)
+                    {
+                        itemPopup = popup;
+                        break;
+                    }
                 }
 
                 if (item is not null)
                 {
                     break;
                 }
+
+                popup = FindModePopup(pid, window);
+                if (popup != IntPtr.Zero)
+                {
+                    CloseModePopup(popup);
+                    Thread.Sleep(120);
+                }
+
+                if (clickTry == 0)
+                {
+                    ClickScreen(window, modeBtnX, modeBtnY);
+                }
             }
 
-            if (popup == IntPtr.Zero)
+            if (item is not null)
             {
-                error = "未找到播放模式菜单窗口";
-                return false;
+                popup = itemPopup;
             }
-
-            if (item is null)
+            else
             {
+                popup = FindModePopup(pid, window);
+                if (popup == IntPtr.Zero)
+                {
+                    error = "未找到播放模式菜单窗口";
+                    return false;
+                }
+
                 error = $"模式菜单里没有「{target}」";
                 CloseModePopup(popup);
                 return false;
@@ -395,6 +584,7 @@ internal static class QqMusicBridge
         }
         finally
         {
+            lease.Dispose();
             RestoreDpi(prevDpi);
         }
     }
@@ -603,8 +793,16 @@ internal static class QqMusicBridge
         lock (Gate)
         {
             var prevDpi = IntPtr.Zero;
+            InteractiveLease? lease = null;
             try
             {
+                lease = InteractiveLease.Enter(window, out var leaseError);
+                if (lease is null)
+                {
+                    error = leaseError;
+                    return false;
+                }
+
                 prevDpi = EnterWindowDpi(window);
                 if (!EnsureBarWithRetry(window, out error))
                 {
@@ -613,7 +811,8 @@ internal static class QqMusicBridge
 
                 totalSeconds = _bar!.Value.DurationSeconds;
                 var target = ratio * totalSeconds;
-                var tolerance = Math.Max(1.2, totalSeconds * 0.008);
+                // 时钟文本按秒取整且刷新有延迟；非最大化窗口轨道更短（~230px），实测误差约 1~2s，容差留够
+                var tolerance = Math.Max(2.4, totalSeconds * 0.01);
 
                 for (var attempt = 0; attempt < 2; attempt++)
                 {
@@ -630,7 +829,7 @@ internal static class QqMusicBridge
                     var bar = _bar!.Value;
                     totalSeconds = bar.DurationSeconds;
                     target = ratio * totalSeconds;
-                    tolerance = Math.Max(1.2, totalSeconds * 0.008);
+                    tolerance = Math.Max(2.4, totalSeconds * 0.01);
                     var x = bar.X + (int)Math.Round((bar.Width - 1) * ratio);
                     var y = bar.Y;
 
@@ -677,6 +876,7 @@ internal static class QqMusicBridge
             }
             finally
             {
+                lease?.Dispose();
                 RestoreDpi(prevDpi);
             }
         }
@@ -867,6 +1067,7 @@ internal static class QqMusicBridge
         }
 
         error = lastError;
+        PluginLog.Warn($"QQ 音乐：未定位到进度条（窗口客户区 {width}x{height}，{lastError}）");
         return false;
     }
 
@@ -1071,6 +1272,21 @@ internal static class QqMusicBridge
 
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtrW(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern IntPtr SetWindowLongPtrW(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetLayeredWindowAttributes(IntPtr hWnd, uint colorKey, byte alpha, uint flags);
 
     [DllImport("user32.dll")]
     private static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
